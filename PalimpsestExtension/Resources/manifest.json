@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Scriptorium",
+  "version": "0.1.0",
+  "description": "Save and restore text highlights and notes on sites you enable.",
+  "permissions": ["storage", "activeTab"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": {
+    "scripts": ["annotations.js", "background.js"],
+    "persistent": false
+  },
+  "action": {
+    "default_title": "Scriptorium",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [{
+    "matches": ["http://*/*", "https://*/*"],
+    "js": ["annotations.js", "anchors.js", "content.js"],
+    "css": ["highlight.css"],
+    "run_at": "document_idle",
+    "all_frames": false
+  }]
+}
