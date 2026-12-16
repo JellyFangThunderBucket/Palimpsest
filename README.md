@@ -2,7 +2,38 @@
 
 A local-first web annotation tool for Safari and an independently protected personal file archive for iOS.
 
-**Status:** MVP specification, version 0.1.0. Features described below are implementation requirements, not claims about existing software.
+**Status:** iOS MVP implementation, version 0.1.0. JavaScript tests pass locally. See the verification record below for iOS compilation, IPA publication, and physical-device results.
+
+## Build and install
+
+The shared Xcode scheme is `Palimpsest`, with the app `com.jellyfangthunderbucket.palimpsest` and embedded extension `com.jellyfangthunderbucket.palimpsest.extension`. Both target iOS 18.0 or newer. No App Groups, shared Keychain access groups, or native messaging permissions are required.
+
+- Open `Palimpsest.xcodeproj` in Xcode with an iOS SDK and simulator installed. Choose an iPhone simulator and run the shared scheme's tests. The simulator tests use disposable symmetric keys and a temporary vault. Interactive Archive setup requires Face ID.
+- Run `node --test Tests/JavaScript/*.test.js` with Node.js 22. On macOS with Xcode, run `scripts/build-ipa.sh` to build, verify, and package the unsigned device IPA into `build/Palimpsest.ipa`.
+- GitHub Actions runs the JavaScript and iOS simulator tests, verifies the unsigned arm64 device IPA, and uploads `Palimpsest-unsigned`. A deliberate version tag such as `v0.1.0` also publishes `Palimpsest.ipa` and `Palimpsest.ipa.sha256` on the matching GitHub Release.
+- When signing through Signulous, the app and embedded Safari extension both need valid signatures and provisioning under compatible application identifiers. Preserve the extension and its matching signing identity across upgrades. Test the signed IPA on the target phone with disposable data.
+
+## Using the MVP
+
+- **Safari:** Enable Scriptorium from Safari’s extension controls or Settings → Apps → Safari → Extensions. Grant continuing website access for the site, open the Scriptorium popup, and choose **Enable on this site**. Reload after a new Safari permission grant if the popup cannot reach the page. Safari’s site permission controls can revoke browser access. Scriptorium’s own **Disable on this site** removes the annotation layer for that origin and preserves its records.
+- **Annotations:** Select page text and use the popup or the small in-page highlight button. If Safari clears the selection, save with the in-page button and add the note from **Page annotations**. That list marks unresolved records on the enabled, currently loaded page. **All annotations** includes records for disabled sites and other URLs. Export provides selectable plaintext JSON, with a copy button where Safari permits clipboard access. Open the Archive directly from the native app.
+- **Anchoring:** URL identity preserves query strings and fragments, including SPA routes. The text index preserves the exact text-node characters and inserts newlines at supported block/gap boundaries. Offsets use JavaScript UTF-16 code units and map to DOM Range offsets. The engine skips editable and hidden-marked subtrees and applies highlights to top-level text nodes, with non-interactive overlay rectangles if CSS Custom Highlight is unavailable. Browser-internal pages, iframes, shadow roots, and complex editors are outside the supported scope.
+- **Archive:** Open Palimpsest, select **Open Archive**, and set up or unlock with Face ID. The recovery warning must be acknowledged before importing for the session. Files and Photos imports are limited to 25 MiB. Photos supplies the current available representation, which may differ from the original asset. Text previews display up to 128 KiB, images use bounded thumbnails, and other formats can be exported individually through Files. Export sends an explicitly authorized plaintext copy to the selected destination.
+- **Recovery:** A Keychain or index failure keeps the vault locked. Interrupted imports may leave encrypted orphan files that are pruned after a valid catalog opens. An interrupted first setup after the initialization marker is written can leave an unreadable vault. The app preserves that state. A corrupt payload locks the Archive when that item is opened. Automatic lock releases the app's decrypted references without guaranteeing memory zeroization. Snapshot coverage applies to the app UI when the scene deactivates. Use disposable data until independent review and encrypted recovery are available.
+
+## Verification record
+
+| Check | Status |
+| --- | --- |
+| JavaScript URL, anchoring, cross-node UTF-16 offsets, search, message authorization, storage persistence and failed writes | PASS (local Node.js) |
+| iOS simulator crypto and storage tests | NOT RUN locally (requires Xcode) |
+| Unsigned device build, embedded extension verification, and artifact upload | NOT RUN locally (requires Xcode) |
+| Download, Signulous signing, and install on iPhone 17 Pro Max with iOS 27 | NOT RUN |
+| Safari website access, touch selection, note editing, restoration, search, export and deletion on iPhone | NOT RUN |
+| Face ID setup, unlock, cancel/failure, restart, import, preview, export and deletion on iPhone | NOT RUN |
+| Inactivity/background lock, app-switcher snapshot, and upgrade persistence on iPhone | NOT RUN |
+
+Encrypted recovery, sync, and full media playback remain deferred. The sections below preserve the original MVP specification.
 
 ## Objective
 

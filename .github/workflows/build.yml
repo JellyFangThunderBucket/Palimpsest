@@ -1,0 +1,80 @@
+name: Build Palimpsest
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: JavaScript tests
+        run: |
+          node --test Tests/JavaScript/*.test.js
+          for script in PalimpsestExtension/Resources/*.js; do node --check "$script"; done
+      - name: iOS simulator tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun simctl list runtimes
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          groups = json.load(sys.stdin)["devices"]
+          for name in sorted(groups, key=lambda s: tuple(map(int, s.split("iOS-")[-1].split("-"))) if "iOS-" in s else (), reverse=True):
+              if "iOS-" not in name:
+                  continue
+              for device in groups[name]:
+                  if device["name"].startswith("iPhone") and device["isAvailable"]:
+                      print(device["udid"])
+                      sys.exit(0)
+          sys.exit("No available iPhone simulator")')
+          xcodebuild test -project Palimpsest.xcodeproj -scheme Palimpsest \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO
+      - name: Build and verify unsigned IPA
+        run: scripts/build-ipa.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Palimpsest-unsigned
+          path: |
+            build/Palimpsest.ipa
+            build/Palimpsest.ipa.sha256
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Palimpsest-unsigned
+      - name: Attach IPA and checksum to the matching GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha256sum -c Palimpsest.ipa.sha256
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" Palimpsest.ipa Palimpsest.ipa.sha256 --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" Palimpsest.ipa Palimpsest.ipa.sha256 \
+              --repo "$GITHUB_REPOSITORY" --verify-tag --title "Palimpsest $TAG" \
+              --notes "Unsigned arm64 iOS prototype. Sign the app and embedded Safari extension before installing. Physical-device checks are tracked in the README."
+          fi
