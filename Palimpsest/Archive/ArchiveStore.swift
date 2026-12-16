@@ -1,5 +1,5 @@
 import CryptoKit
-import LocalAuthentication
+@preconcurrency import LocalAuthentication
 import SwiftUI
 import UIKit
 

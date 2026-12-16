@@ -16,6 +16,7 @@ globalThis.Anchors = (() => {
     const walker = document.createTreeWalker(root, 5, { // SHOW_ELEMENT | SHOW_TEXT
       acceptNode(node) {
         if (node.nodeType === 1) {
+          if (node.hasAttribute("data-palimpsest-ui")) return 2;
           if (node.matches(excluded) || node.isContentEditable) {
             gap = true;
             return 2; // FILTER_REJECT prunes the subtree.
@@ -81,8 +82,13 @@ globalThis.Anchors = (() => {
     }
     if (hits.length === 0) return null;
     if (hits.length === 1) {
-      const found = atSavedPosition ? start : hits[0];
-      return {start: found, end: found + exact.length};
+      const found = hits[0];
+      const end = found + exact.length;
+      // A short moved quote needs adjacent context to distinguish it from a coincidental match.
+      if (!atSavedPosition && exact.trim().length < 16 &&
+          !(prefix && found >= prefix.length && text.startsWith(prefix, found - prefix.length)) &&
+          !(suffix && text.startsWith(suffix, end))) return null;
+      return {start: found, end};
     }
 
     // Position cannot break a tie between copies with the same context.

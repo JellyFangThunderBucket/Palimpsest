@@ -120,7 +120,7 @@
   function render() {
     resolved = {};
     fallbackRanges = [];
-    if (!enabled || !records.length) {
+    if (!enabled || !records.length || !document.body) {
       if (supportsHighlight) CSS.highlights.delete(name);
       drawFallback();
       return;
@@ -151,7 +151,7 @@
 
   function setEnabled(value) {
     enabled = value;
-    if (enabled) observer.observe(document.body, {subtree: true, childList: true,
+    if (enabled) observer.observe(document.documentElement, {subtree: true, childList: true,
       characterData: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "contenteditable"]});
     else {
       observer.disconnect();

@@ -2,7 +2,7 @@
 
 A local-first web annotation tool for Safari and an independently protected personal file archive for iOS.
 
-**Status:** iOS MVP implementation, version 0.1.0. JavaScript tests pass locally. See the verification record below for iOS compilation, IPA publication, and physical-device results.
+**Status:** iOS MVP implementation, version 0.1.0. JavaScript tests, iOS simulator tests, and the unsigned arm64 build and artifact upload passed in GitHub Actions. The signed-device workflow remains unverified.
 
 ## Build and install
 
@@ -25,9 +25,10 @@ The shared Xcode scheme is `Palimpsest`, with the app `com.jellyfangthunderbucke
 
 | Check | Status |
 | --- | --- |
-| JavaScript URL, anchoring, cross-node UTF-16 offsets, search, message authorization, storage persistence and failed writes | PASS (local Node.js) |
-| iOS simulator crypto and storage tests | NOT RUN locally (requires Xcode) |
-| Unsigned device build, embedded extension verification, and artifact upload | NOT RUN locally (requires Xcode) |
+| JavaScript URL, anchoring, cross-node UTF-16 offsets, search, message authorization, storage persistence and failed writes | PASS (Node.js locally and in CI) |
+| Chromium DOM smoke test with a test message bridge (trusted click, reload, unresolved anchors, and site disable) | PASS (local Chromium) |
+| iOS simulator crypto and storage tests | PASS (GitHub Actions, Xcode 26.6) |
+| Unsigned device build, embedded extension verification, and artifact upload | PASS ([GitHub Actions](https://github.com/JellyFangThunderBucket/Palimpsest/actions)) |
 | Download, Signulous signing, and install on iPhone 17 Pro Max with iOS 27 | NOT RUN |
 | Safari website access, touch selection, note editing, restoration, search, export and deletion on iPhone | NOT RUN |
 | Face ID setup, unlock, cancel/failure, restart, import, preview, export and deletion on iPhone | NOT RUN |

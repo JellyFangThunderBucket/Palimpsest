@@ -1,9 +1,9 @@
 import CryptoKit
 import Foundation
 
-struct ArchiveDisk {
+struct ArchiveDisk: Sendable {
     let root: URL
-    private let manager = FileManager.default
+    private var manager: FileManager { .default }
     private var catalogURL: URL { root.appendingPathComponent("catalog.palm") }
     private var marker: URL { root.appendingPathComponent("initialized") }
 

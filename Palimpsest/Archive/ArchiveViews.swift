@@ -70,6 +70,7 @@ private struct UnlockedArchiveView: View {
                             store.touch()
                             showFiles = true
                         }
+                        .disabled(importTask != nil)
                         PhotosPicker(selection: $photo, matching: .any(of: [.images, .videos]),
                                      preferredItemEncoding: .current) {
                             Text("Import from Photos")
@@ -115,7 +116,10 @@ private struct UnlockedArchiveView: View {
                 guard let result = try await item.loadTransferable(type: PhotoImport.self) else {
                     throw ArchiveError.unsupportedFile
                 }
-                return result.input
+                switch result {
+                case .file(let input): return input
+                case .oversized: throw ArchiveError.tooLarge
+                }
             }
         }
         .sheet(item: $export, onDismiss: ArchiveExport.clearAbandonedCopies) { copy in

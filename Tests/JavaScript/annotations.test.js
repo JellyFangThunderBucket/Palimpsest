@@ -38,6 +38,15 @@ test("does not guess across identical contexts, even when one is at the saved of
   assert.equal(resolve("This browser cannot find the phrase anymore.", saved), null);
 });
 
+test("a short moved quote requires adjacent context", () => {
+  const old = "An introduction. The map belongs here.";
+  const saved = anchor(old, "map");
+  assert.equal(resolve("A different map is shown.", saved), null);
+  const moved = "A new foreword. " + old;
+  const start = moved.lastIndexOf("map");
+  assert.deepEqual(resolve(moved, saved), {start, end: start + 3});
+});
+
 test("DOM Range offsets round-trip across text nodes using UTF-16 code units", () => {
   const document = {createRange() {
     return {setStart(node, start) { this.start = [node.data, start]; },

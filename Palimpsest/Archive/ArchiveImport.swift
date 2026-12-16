@@ -23,15 +23,25 @@ extension ArchiveImport {
     }
 }
 
-struct PhotoImport: Transferable {
-    let input: ArchiveImport
+enum PhotoImport: Transferable {
+    case file(ArchiveImport)
+    case oversized
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .image) { file in
-            PhotoImport(input: try ArchiveImport.fromRepresentation(file.file, fallback: .image))
+            try read(file.file, fallback: .image)
         }
         FileRepresentation(importedContentType: .movie) { file in
-            PhotoImport(input: try ArchiveImport.fromRepresentation(file.file, fallback: .movie))
+            try read(file.file, fallback: .movie)
+        }
+    }
+
+    private static func read(_ url: URL, fallback: UTType) throws -> Self {
+        do {
+            return .file(try ArchiveImport.fromRepresentation(url, fallback: fallback))
+        } catch ArchiveError.tooLarge {
+            // Keep the size-limit result if the Photos provider wraps transfer errors.
+            return .oversized
         }
     }
 }
