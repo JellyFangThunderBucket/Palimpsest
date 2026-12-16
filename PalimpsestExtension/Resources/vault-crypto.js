@@ -85,7 +85,8 @@ globalThis.VaultCrypto = (() => {
       item.name.length <= 4096 && safeMIME(item.mime) === item.mime && Number.isSafeInteger(item.size) &&
       item.size >= 0 && item.size <= fileLimit && typeof item.importedAt === "string" &&
       item.importedAt.length <= 40 && Number.isFinite(Date.parse(item.importedAt)) &&
-      (item.nativeID === undefined || validID(item.nativeID));
+      (item.nativeID === undefined || validID(item.nativeID)) &&
+      (item.nativeType === undefined || (typeof item.nativeType === "string" && item.nativeType.length <= 512));
   }
 
   async function openTransfer(value, passphrase) {
@@ -103,8 +104,8 @@ globalThis.VaultCrypto = (() => {
       if (!length || length > metadataLimit || length + 4 > plaintext.length) throw new Error();
       const metadata = JSON.parse(decoder.decode(plaintext.subarray(4, length + 4)));
       const record = {
-        id: metadata.id, name: metadata.name, mime: metadata.mime,
-        size: metadata.size, importedAt: metadata.importedAt, nativeID: metadata.id
+        id: metadata.id, name: metadata.name, mime: safeMIME(metadata.mime),
+        size: metadata.size, importedAt: metadata.importedAt, nativeID: metadata.id, nativeType: metadata.nativeType
       };
       const contents = plaintext.subarray(length + 4);
       if (!validMetadata(record) || record.size !== contents.length) throw new Error();

@@ -125,7 +125,8 @@ final class ArchiveTests: XCTestCase {
         XCTAssertEqual(metadata["id"] as? String, item.id.uuidString.lowercased())
         XCTAssertEqual(metadata["name"] as? String, item.name)
         XCTAssertEqual(metadata["mime"] as? String, "text/plain")
-        XCTAssertEqual(metadata["importedAt"] as? String, "1970-01-01T00:00:00Z")
+        XCTAssertEqual(metadata["nativeType"] as? String, "public.plain-text")
+        XCTAssertEqual(metadata["importedAt"] as? String, "1970-01-01T00:00:00.000Z")
         XCTAssertEqual(clear.dropFirst(length + 4), bytes)
     }
 

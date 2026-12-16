@@ -80,6 +80,7 @@
   }
 
   async function selectPanel(panel) {
+    visibilityChosen = true;
     if (current?.panel === panel) {
       closeDrawer();
       return;
@@ -202,8 +203,13 @@
   async function refresh() {
     const currentURL = A.pageURL(location.href);
     if (url !== currentURL) {
+      const panel = current?.panel;
       url = currentURL;
       setEnabled(false);
+      if (panel) {
+        closeDrawer();
+        selectPanel(panel);
+      }
     }
     const request = ++revision;
     try {
@@ -240,14 +246,7 @@
   addEventListener("pageshow", scheduleRefresh);
   // SPA history mutations do not always dispatch a navigation event.
   setInterval(() => {
-    if (url !== A.pageURL(location.href)) {
-      const panel = current?.panel;
-      refresh();
-      if (panel && !drawer.hidden) {
-        closeDrawer();
-        selectPanel(panel);
-      }
-    }
+    if (url !== A.pageURL(location.href)) refresh();
   }, 400);
   browser.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && (Object.hasOwn(changes, A.pagePrefix + url) ||

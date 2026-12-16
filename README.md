@@ -51,6 +51,7 @@ The shared Xcode scheme is `Palimpsest`. The containing app and embedded extensi
 | Check | Status |
 | --- | --- |
 | Annotation anchors, message authorization, browser Archive encryption, persistence logic, and transfer format | PASS (local Node.js) |
+| Browser smoke test with an unpacked test build in Chrome for Testing | PASS for activity bar, annotation restore, exact-name search, Archive file actions, and lock |
 | iOS simulator suite and the unsigned device IPA | See the matching tag’s GitHub Actions run |
 | iPhone 17 Pro Max with iOS 27 and Signulous | NOT RUN |
 | Safari action toggling, viewport and keyboard behavior, frame fallback, Archive Files/Photos pickers, downloads and lock | NOT RUN on physical iPhone |

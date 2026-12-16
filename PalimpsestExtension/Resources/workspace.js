@@ -30,7 +30,7 @@
     drawer.scrollTop = 0;
     activity.show(panel === "archive" ? "search" : panel);
     if (panel === "archive") dispose = ArchiveUI.mount(drawer);
-    else if (panel) PalimpsestUI.mount(drawer, panel, {request, embedded: false, openArchive: () => show("archive")});
+    else if (panel) dispose = PalimpsestUI.mount(drawer, panel, {request, embedded: false, openArchive: () => show("archive")});
   }
 
   function select(panel) {

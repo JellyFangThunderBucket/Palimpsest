@@ -13,6 +13,7 @@ enum LegacyTransfer {
         let id: String
         let name: String
         let mime: String
+        let nativeType: String
         let size: Int
         let importedAt: Date
     }
@@ -56,9 +57,14 @@ enum LegacyTransfer {
 
         let mime = UTType(item.type)?.preferredMIMEType ?? "application/octet-stream"
         let metadata = Metadata(id: item.id.uuidString.lowercased(), name: item.name,
-                                mime: mime.lowercased(), size: bytes.count, importedAt: item.importedAt)
+                                mime: mime.lowercased(), nativeType: item.type, size: bytes.count, importedAt: item.importedAt)
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            var value = encoder.singleValueContainer()
+            try value.encode(formatter.string(from: date))
+        }
         let info = try encoder.encode(metadata)
         guard info.count <= 32 * 1024 else { throw ArchiveError.fileWrite }
         var length = UInt32(info.count).bigEndian

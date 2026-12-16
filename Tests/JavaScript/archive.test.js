@@ -100,7 +100,7 @@ test("authenticates the native transfer format and preserves its metadata withou
   const salt = Buffer.from([...Array(16).keys()]);
   const key = pbkdf2Sync(transferPass, salt, 600_000, 32, "sha256");
   assert.equal(key.toString("hex"), "3b1c720ed77e804821cf3ecdd9b788017a4e5abd6900765e7797f6ca2e6ebfd1");
-  const meta = {id: "2087b1d4-e206-4b6c-89da-68c815218112", name, mime: "text/plain",
+  const meta = {id: "2087b1d4-e206-4b6c-89da-68c815218112", name, mime: "text/plain", nativeType: "public.plain-text",
     size: Buffer.byteLength(body), importedAt: "2026-12-16T04:37:00Z"};
   const metadata = Buffer.from(JSON.stringify(meta));
   const length = Buffer.alloc(4);
@@ -119,6 +119,7 @@ test("authenticates the native transfer format and preserves its metadata withou
   const [item] = vault.items;
   assert.equal(item.name, name);
   assert.equal(item.nativeID, meta.id);
+  assert.equal(item.nativeType, meta.nativeType);
   assert.notEqual(item.id, meta.id);
   assert.equal(item.importedAt, meta.importedAt);
   assert.equal(Buffer.from(await vault.read(item.id)).toString(), body);

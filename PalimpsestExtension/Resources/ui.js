@@ -65,15 +65,19 @@ globalThis.PalimpsestUI = (() => {
     let captureControls;
     let siteControls;
     let busy = false;
+    let disposed = false;
+    let refreshTimer;
 
     function act(task) {
-      if (busy) return;
+      if (busy || disposed) return;
       busy = true;
       return run(report, task).finally(() => { busy = false; });
     }
 
     async function refresh() {
-      data = await request("ui.data");
+      const latest = await request("ui.data");
+      if (disposed) return;
+      data = latest;
       if (panel === "settings") drawSite();
       else drawList();
       if (exportField) exportField.value = JSON.stringify({schemaVersion: A.version, annotations: data.records}, null, 2);
@@ -97,7 +101,7 @@ globalThis.PalimpsestUI = (() => {
               await request("ui.openArchive");
               return "Archive opened in a Palimpsest tab.";
             }
-            openArchive();
+            if (!disposed) openArchive();
           }));
           protectedFile.className = "private-entry";
           archiveMatch.append(protectedFile);
@@ -221,17 +225,30 @@ globalThis.PalimpsestUI = (() => {
           const configured = name.value.trim();
           await request("ui.rename", {name: configured});
           await refresh();
-          name.value = data.name;
+          if (data) name.value = data.name;
           return "Archive name saved.";
         })));
         act(async () => {
           await refresh();
-          name.value = data.name;
+          if (data) name.value = data.name;
         });
-        return;
+        return () => { disposed = true; };
       }
     }
+
+    function watch(changes, area) {
+      if (panel !== "search" || area !== "local" ||
+          !Object.keys(changes).some(key => key === "archive-discovery:v1" || key.startsWith(A.pagePrefix))) return;
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => act(refresh), 150);
+    }
+    if (panel === "search") browser.storage.onChanged.addListener(watch);
     act(refresh);
+    return () => {
+      disposed = true;
+      clearTimeout(refreshTimer);
+      if (panel === "search") browser.storage.onChanged.removeListener(watch);
+    };
   }
 
   return {element, button, status, label, input, run, client, mount};
