@@ -94,4 +94,39 @@ final class ArchiveTests: XCTestCase {
             guard case ArchiveError.tooLarge = error else { return XCTFail("Wrong import error") }
         }
     }
+    func testLegacyMigrationReadLeavesOrphansUntouched() throws {
+        try disk.initialize(key: key)
+        let orphan = disk.root.appendingPathComponent(UUID().uuidString.lowercased() + ".palm")
+        try bytes.write(to: orphan)
+        XCTAssertTrue(try disk.load(key: key, recoverOrphans: false).items.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: orphan), bytes)
+    }
+
+    func testEncryptedTransferFormatAndInteroperableKeyDerivation() throws {
+        let phrase = "transfer test 🧭 passphrase"
+        let key = try LegacyTransfer.deriveKey(passphrase: phrase, salt: Data(0..<16))
+        let hex = key.withUnsafeBytes { $0.map { String(format: "%02x", $0) }.joined() }
+        XCTAssertEqual(hex, "3b1c720ed77e804821cf3ecdd9b788017a4e5abd6900765e7797f6ca2e6ebfd1")
+
+        let item = ArchiveItem(id: UUID(), name: "Legacy letter.txt", type: "public.plain-text",
+                               byteCount: bytes.count, importedAt: Date(timeIntervalSince1970: 0))
+        let transfer = try LegacyTransfer.seal(item, bytes: bytes, passphrase: phrase)
+        XCTAssertTrue(transfer.starts(with: LegacyTransfer.magic))
+        XCTAssertNil(transfer.range(of: bytes))
+        XCTAssertNil(transfer.range(of: Data(item.name.utf8)))
+
+        let header = transfer.prefix(21)
+        let salt = header.dropFirst(LegacyTransfer.magic.count)
+        let storedKey = try LegacyTransfer.deriveKey(passphrase: phrase, salt: Data(salt))
+        let box = try AES.GCM.SealedBox(combined: transfer.dropFirst(header.count))
+        let clear = try AES.GCM.open(box, using: storedKey, authenticating: header)
+        let length = clear.prefix(4).reduce(0) { $0 * 256 + Int($1) }
+        let metadata = try XCTUnwrap(JSONSerialization.jsonObject(with: clear.dropFirst(4).prefix(length)) as? [String: Any])
+        XCTAssertEqual(metadata["id"] as? String, item.id.uuidString.lowercased())
+        XCTAssertEqual(metadata["name"] as? String, item.name)
+        XCTAssertEqual(metadata["mime"] as? String, "text/plain")
+        XCTAssertEqual(metadata["importedAt"] as? String, "1970-01-01T00:00:00Z")
+        XCTAssertEqual(clear.dropFirst(length + 4), bytes)
+    }
+
 }

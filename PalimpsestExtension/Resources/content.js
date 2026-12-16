@@ -3,7 +3,7 @@
 (() => {
   if (window !== window.top || !document.body) return;
   const A = AnnotationData;
-  const name = "palimpsest-scriptorium";
+  const highlightName = "palimpsest-scriptorium";
   const supportsHighlight = typeof Highlight === "function" && !!globalThis.CSS?.highlights;
   let url = A.pageURL(location.href);
   let revision = 0;
@@ -14,104 +14,144 @@
   let selection = null;
   let refreshTimer;
   let renderTimer;
-  let selectionTimer;
+  let drawerTimer;
+  let current;
+  let visibilityChosen = false;
+  let tabID;
 
   const host = document.createElement("div");
   host.setAttribute("data-palimpsest-ui", "");
-  host.style.cssText = "all:initial;position:fixed;z-index:2147483647;bottom:1em;right:1em;pointer-events:none";
+  Object.assign(host.style, {all: "initial", position: "fixed", zIndex: "2147483647",
+    top: "calc(var(--palimpsest-viewport-top, 0px) + env(safe-area-inset-top, 0px))",
+    left: "calc(var(--palimpsest-viewport-left, 0px) + env(safe-area-inset-left, 0px))",
+    height: "calc(var(--palimpsest-viewport-height, 100dvh) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))",
+    width: "max-content", pointerEvents: "none"});
+  // Closed shadow isolates styling. The extension-origin frame isolates input and data.
   const shadow = host.attachShadow({mode: "closed"});
-  const controls = document.createElement("div");
-  controls.style.cssText = "background:Canvas;color:CanvasText;border:1px solid GrayText;padding:.4em;pointer-events:auto;font:16px system-ui;max-width:min(80vw,24em)";
-  controls.hidden = true;
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = "Highlight selection";
-  button.style.fontSize = "inherit";
-  const feedback = document.createElement("span");
-  feedback.setAttribute("role", "status");
-  controls.append(button, feedback);
+  Activity.styles(shadow);
+  const drawer = document.createElement("section");
+  drawer.id = "palimpsest-drawer";
+  const activity = Activity.create(drawer, {onSelect: selectPanel, onDismiss: dismiss});
+  activity.shell.hidden = true;
+  activity.shell.style.pointerEvents = "auto";
   const overlays = document.createElement("div");
-  shadow.append(overlays, controls);
+  shadow.append(overlays, activity.shell);
+  Activity.fit(host, true);
 
   function mount() {
-    if (!host.isConnected) document.body.append(host);
+    if (!host.isConnected) document.documentElement.append(host);
   }
 
-  function clearSelection() {
-    selection = null;
-    clearTimeout(selectionTimer);
-    controls.hidden = true;
-  }
-
-  function announce(text) {
+  function showBar() {
     mount();
-    controls.hidden = false;
-    feedback.textContent = " " + text;
-    clearTimeout(selectionTimer);
-    selectionTimer = setTimeout(clearSelection, 5000);
+    activity.shell.hidden = false;
+  }
+
+  function dismiss() {
+    visibilityChosen = true;
+    closeDrawer();
+    activity.shell.hidden = true;
+  }
+
+  function closeDrawer() {
+    clearTimeout(drawerTimer);
+    current = undefined;
+    drawer.replaceChildren();
+    activity.show(null);
+  }
+
+  function fallback(panel) {
+    const wrapper = document.createElement("p");
+    wrapper.className = "palimpsest-fallback";
+    wrapper.textContent = "This page could not display the drawer. ";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.textContent = "Open " + Activity.panels[panel] + " in Safari";
+    open.addEventListener("click", async event => {
+      if (!event.isTrusted) return;
+      try {
+        await send({type: "page.openUI", url: A.pageURL(location.href), panel});
+      } catch {
+        wrapper.firstChild.textContent = "Open Palimpsest from Safari’s extension menu. ";
+      }
+    });
+    wrapper.append(open);
+    drawer.replaceChildren(wrapper);
+  }
+
+  async function selectPanel(panel) {
+    if (current?.panel === panel) {
+      closeDrawer();
+      return;
+    }
+    rememberSelection();
+    closeDrawer();
+    const token = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+      byte => byte.toString(16).padStart(2, "0")).join("");
+    const request = {panel, token, ready: false};
+    current = request;
+    activity.show(panel);
+    drawer.setAttribute("aria-label", Activity.panels[panel]);
+    try {
+      if (tabID === undefined) tabID = (await send({type: "page.tab", url: A.pageURL(location.href)})).id;
+      if (request !== current) return;
+      const frame = document.createElement("iframe");
+      frame.title = "Palimpsest " + Activity.panels[panel];
+      frame.referrerPolicy = "no-referrer";
+      frame.src = browser.runtime.getURL("panel.html") + "#" + panel + "/" + token + "/" + tabID;
+      drawer.append(frame);
+      drawerTimer = setTimeout(() => {
+        if (request === current && !request.ready) fallback(panel);
+      }, 2500);
+    } catch {
+      if (request === current) fallback(panel);
+    }
   }
 
   function getSelectionAnchor(index) {
-    const current = document.getSelection();
-    if (!current || current.rangeCount !== 1 || current.isCollapsed) return null;
-    return Anchors.capture(index ?? Anchors.makeIndex(document.body), current.getRangeAt(0));
+    const currentSelection = document.getSelection();
+    if (!currentSelection || currentSelection.rangeCount !== 1 || currentSelection.isCollapsed || !document.body) return null;
+    return Anchors.capture(index ?? Anchors.makeIndex(document.body), currentSelection.getRangeAt(0));
   }
 
   function rememberSelection() {
     if (!enabled || url !== A.pageURL(location.href)) return;
-    const current = document.getSelection();
-    if (!current || current.isCollapsed) return;
+    const currentSelection = document.getSelection();
+    if (!currentSelection || currentSelection.isCollapsed) return;
     const anchor = getSelectionAnchor();
-    if (!anchor) {
-      clearSelection();
-      announce("Select page text outside editable fields (up to 12,000 characters).");
-      return;
-    }
-    selection = {anchor, url};
-    mount();
-    button.hidden = false;
-    controls.hidden = false;
-    feedback.textContent = "";
-    clearTimeout(selectionTimer);
-    selectionTimer = setTimeout(clearSelection, 30000);
+    selection = anchor ? {anchor, url, until: Date.now() + 30_000} : null;
   }
 
-  async function send(message) {
-    const reply = await browser.runtime.sendMessage(message);
-    if (!reply || reply.error) throw new Error(reply?.error ?? "Scriptorium is unavailable.");
-    return reply;
-  }
-
-  async function create(note = "") {
-    const currentURL = A.pageURL(location.href);
-    if (!enabled || url !== currentURL) throw new Error("Enable Scriptorium for this site and reload the page.");
+  function readSelection() {
+    const sourceURL = A.pageURL(location.href);
+    if (!enabled || url !== sourceURL || !document.body) return;
     const index = Anchors.makeIndex(document.body);
     let anchor = getSelectionAnchor(index);
-    if (!anchor && selection?.url === currentURL) {
+    if (!anchor && selection?.url === sourceURL && selection.until >= Date.now()) {
       const saved = selection.anchor;
       if (index.text.slice(saved.start, saved.end) === saved.exact &&
           index.text.slice(saved.start - saved.prefix.length, saved.start) === saved.prefix &&
           index.text.slice(saved.end, saved.end + saved.suffix.length) === saved.suffix) anchor = saved;
     }
-    if (!anchor) throw new Error("Select text on the page first.");
-    await send({type: "page.create", url: currentURL, title: document.title, anchor, note});
-    if (currentURL === url) {
-      clearSelection();
-      scheduleRefresh();
-    }
+    return anchor && {anchor, title: document.title, url: sourceURL};
+  }
+
+  async function send(message) {
+    const reply = await browser.runtime.sendMessage(message);
+    if (!reply || reply.error) throw new Error(reply?.error ?? "Palimpsest is unavailable.");
+    return reply;
   }
 
   function drawFallback() {
     overlays.replaceChildren();
-    if (!enabled) return;
+    if (!enabled || !fallbackRanges.length) return;
     for (const range of fallbackRanges) {
       for (const rect of range.getClientRects()) {
         if (!rect.width || !rect.height || rect.bottom < 0 || rect.top > innerHeight ||
             rect.right < 0 || rect.left > innerWidth) continue;
         const mark = document.createElement("span");
-        mark.style.cssText = "position:fixed;pointer-events:none;background:rgba(255,223,55,.33)";
-        Object.assign(mark.style, {left: rect.left + "px", top: rect.top + "px",
-          width: rect.width + "px", height: rect.height + "px"});
+        Object.assign(mark.style, {position: "fixed", pointerEvents: "none", background: "rgba(255,223,55,.33)",
+          left: rect.left + "px", top: rect.top + "px", width: rect.width + "px", height: rect.height + "px"});
         overlays.append(mark);
       }
     }
@@ -121,7 +161,7 @@
     resolved = {};
     fallbackRanges = [];
     if (!enabled || !records.length || !document.body) {
-      if (supportsHighlight) CSS.highlights.delete(name);
+      if (supportsHighlight) CSS.highlights.delete(highlightName);
       drawFallback();
       return;
     }
@@ -136,7 +176,7 @@
     if (supportsHighlight) {
       const highlight = new Highlight();
       for (const range of ranges) highlight.add(range);
-      CSS.highlights.set(name, highlight);
+      CSS.highlights.set(highlightName, highlight);
     } else {
       mount();
       fallbackRanges = ranges;
@@ -144,20 +184,17 @@
     }
   }
 
-  function scheduleRender() {
-    clearTimeout(renderTimer);
-    renderTimer = setTimeout(render, 140);
-  }
-
   function setEnabled(value) {
     enabled = value;
-    if (enabled) observer.observe(document.documentElement, {subtree: true, childList: true,
-      characterData: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "contenteditable"]});
-    else {
+    if (enabled) {
+      observer.observe(document.documentElement, {subtree: true, childList: true, characterData: true,
+        attributes: true, attributeFilter: ["hidden", "aria-hidden", "contenteditable"]});
+      if (!visibilityChosen) showBar();
+    } else {
       observer.disconnect();
-      clearSelection();
+      selection = null;
       records = [];
-      host.remove();
+      if (!visibilityChosen && !current) activity.shell.hidden = true;
       render();
     }
   }
@@ -186,52 +223,62 @@
   }
 
   const observer = new MutationObserver(changes => {
-    if (changes.some(change => [...change.addedNodes, ...change.removedNodes].some(node => node !== host) ||
-        change.type !== "childList")) scheduleRender();
+    if (!changes.some(change => [...change.addedNodes, ...change.removedNodes].some(node => node !== host) ||
+        change.type !== "childList")) return;
+    clearTimeout(renderTimer);
+    renderTimer = setTimeout(render, 140);
   });
 
   document.addEventListener("selectionchange", rememberSelection);
   document.addEventListener("pointerdown", event => {
-    if (event.isTrusted && event.target !== host) clearSelection();
+    if (event.isTrusted && event.target !== host) selection = null;
   }, true);
-  button.addEventListener("pointerdown", event => {
-    if (event.isTrusted && event.pointerType === "mouse") event.preventDefault();
-  });
-  button.addEventListener("click", async event => {
-    if (!event.isTrusted) return;
-    button.disabled = true;
-    try {
-      await create();
-      button.hidden = true;
-      announce("Highlight saved. Edit its note in the Safari extension popup.");
-    } catch (error) {
-      announce(error.message);
-    } finally {
-      button.disabled = false;
-    }
-  });
   addEventListener("scroll", drawFallback, {capture: true, passive: true});
   addEventListener("resize", drawFallback, {passive: true});
   addEventListener("hashchange", scheduleRefresh);
   addEventListener("popstate", scheduleRefresh);
   addEventListener("pageshow", scheduleRefresh);
-  // pushState/replaceState do not dispatch a navigation event in every Safari version.
+  // SPA history mutations do not always dispatch a navigation event.
   setInterval(() => {
-    if (url !== A.pageURL(location.href)) refresh();
+    if (url !== A.pageURL(location.href)) {
+      const panel = current?.panel;
+      refresh();
+      if (panel && !drawer.hidden) {
+        closeDrawer();
+        selectPanel(panel);
+      }
+    }
   }, 400);
   browser.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && (Object.hasOwn(changes, A.pagePrefix + url) ||
         Object.hasOwn(changes, A.sitePrefix + A.origin(url)))) scheduleRefresh();
   });
   browser.runtime.onMessage.addListener((message, sender) => {
-    if (sender.id !== browser.runtime.id || sender.tab ||
-        (sender.url && sender.url !== browser.runtime.getURL("popup.html"))) return;
-    if (message?.type === "tab.status") {
-      return refresh().then(() => ({url: A.pageURL(location.href), resolved, enabled}));
+    if (sender.id !== browser.runtime.id || sender.tab) return;
+    if (message?.type === "ui.toggle") {
+      visibilityChosen = true;
+      if (activity.shell.hidden) {
+        rememberSelection();
+        showBar();
+      } else dismiss();
+      return Promise.resolve({available: true});
     }
-    if (message?.type === "tab.create" && A.validNote(message.note)) {
-      return create(message.note).then(() => ({}), error => ({error: error.message}));
+    if (!["ui.context", "ui.selection", "ui.saved"].includes(message?.type) ||
+        (message.token !== undefined && message.token !== current?.token)) return;
+    if (message.type === "ui.context") {
+      // Context queries can originate from a paired frame or a trusted workspace.
+      if (message.token && current) {
+        current.ready = true;
+        clearTimeout(drawerTimer);
+      }
+      if (enabled) render();
+      return Promise.resolve({url: A.pageURL(location.href), panel: current?.panel, resolved});
     }
+    if (message.type === "ui.selection") return Promise.resolve(readSelection());
+    selection = null;
+    document.getSelection()?.removeAllRanges();
+    scheduleRefresh();
+    return Promise.resolve({});
   });
   refresh();
 })();

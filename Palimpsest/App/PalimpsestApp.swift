@@ -15,12 +15,13 @@ private struct HomeView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Scriptorium") {
-                    Text("Enable Scriptorium in Settings → Apps → Safari → Extensions, or from Safari’s extension menu. Open an HTTP or HTTPS page, grant Scriptorium persistent website access, then choose Enable on this site in the extension popup.")
+                Section("Safari Setup") {
+                    Text("Enable Scriptorium in Settings → Apps → Safari → Extensions, or from Safari’s extension menu. Grant persistent website access for the sites you annotate.")
+                    Text("Choose Scriptorium in Safari’s extension menu to show or hide the Palimpsest activity bar. Use Settings in the bar to enable annotations for a site or to configure your Archive name.")
                 }
                 Section("Archive") {
-                    NavigationLink("Open Archive") { ArchiveView(store: archive) }
-                    if let message = archive.message { Text(message) }
+                    Text("In Safari, open Search in the Palimpsest activity bar and type your exact Archive name. The default is Private Archive. Select the protected file to set up or unlock your Archive in Safari.")
+                    NavigationLink("Legacy Archive Migration") { LegacyArchiveView(store: archive) }
                 }
             }
             .navigationTitle("Palimpsest")
@@ -36,7 +37,7 @@ private struct HomeView: View {
                 archive.lock()
                 ArchiveExport.clearAbandonedCopies()
             } else if newPhase == .active {
-                archive.refreshInitializationState()
+                archive.refreshLegacyStatus()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in

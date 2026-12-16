@@ -7,7 +7,7 @@ import UIKit
 final class ArchiveStore: ObservableObject {
     @Published private(set) var unlocked = false
     @Published private(set) var authenticating = false
-    @Published private(set) var canInitialize = false
+    @Published private(set) var hasLegacyData = false
     @Published private(set) var items: [ArchiveItem] = []
     @Published private(set) var session = UUID()
     @Published var message: String?
@@ -23,14 +23,14 @@ final class ArchiveStore: ObservableObject {
     init() {
         let base = URL.applicationSupportDirectory
         disk = ArchiveDisk(root: base.appendingPathComponent("Archive-v1", isDirectory: true))
-        refreshInitializationState()
+        refreshLegacyStatus()
     }
 
-    func refreshInitializationState() {
-        canInitialize = (try? disk.isEmpty()) == true
+    func refreshLegacyStatus() {
+        hasLegacyData = (try? disk.isEmpty()) != true
     }
 
-    func unlock(initialize: Bool) async {
+    func unlockLegacy() async {
         guard !unlocked, !authenticating, UIApplication.shared.isProtectedDataAvailable else { return }
         let currentSession = session
         let context = LAContext()
@@ -42,36 +42,22 @@ final class ArchiveStore: ObservableObject {
             if self.context === context {
                 self.context = nil
                 authenticating = false
-                refreshInitializationState()
+                refreshLegacyStatus()
             }
         }
 
         do {
             try KeychainAccess.configure(context)
-            // Gate intentional setup with Face ID before adding any key to the Keychain.
-            if initialize {
-                do {
-                    guard try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
-                                                           localizedReason: "Set up the encrypted Archive.") else {
-                        throw ArchiveError.authenticationFailed
-                    }
-                } catch let error as LAError {
-                    switch error.code {
-                    case .userCancel, .appCancel, .systemCancel: throw ArchiveError.cancelled
-                    case .biometryNotAvailable, .biometryNotEnrolled, .passcodeNotSet: throw ArchiveError.unavailable
-                    default: throw ArchiveError.authenticationFailed
-                    }
-                }
-            }
             guard currentSession == session else { return }
 
             let disk = self.disk
-            let result = try await withCheckedThrowingContinuation { continuation in
+            let result: (SymmetricKey, ArchiveCatalog) = try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
                     continuation.resume(with: Result {
-                        try ArchiveAccess.open(disk: disk, initialize: initialize,
-                                               loadKey: { try KeychainAccess.load(context: context) },
-                                               createKey: { try KeychainAccess.create(context: context) })
+                        guard let key = try KeychainAccess.load(context: context) else {
+                            throw ArchiveError.missingKey
+                        }
+                        return (key, try disk.load(key: key, recoverOrphans: false))
                     })
                 }
             }
@@ -120,16 +106,17 @@ final class ArchiveStore: ObservableObject {
         }
     }
 
-    func insert(_ input: ArchiveImport, session expected: UUID) throws {
-        guard expected == session else { throw ArchiveError.locked }
-        let key = try activeKey()
-        do {
-            items = try disk.insert(input, into: ArchiveCatalog(items: items), key: key).items
-        } catch let error as ArchiveError {
-            throw error
-        } catch {
-            throw ArchiveError.fileWrite
-        }
+    func makeTransfer(_ item: ArchiveItem, passphrase: String) async throws -> ArchiveExport {
+        guard LegacyTransfer.validPassphrase(passphrase) else { throw ArchiveError.invalidTransferPassphrase }
+        let currentSession = session
+        let bytes = try read(item)
+        let encrypted = try await Task.detached(priority: .userInitiated) {
+            try LegacyTransfer.seal(item, bytes: bytes, passphrase: passphrase)
+        }.value
+        try Task.checkCancellation()
+        guard currentSession == session else { throw ArchiveError.locked }
+        _ = try activeKey()
+        return try ArchiveExport.prepareTransfer(bytes: encrypted)
     }
 
     func read(_ item: ArchiveItem) throws -> Data {
@@ -142,19 +129,6 @@ final class ArchiveStore: ObservableObject {
             message = ArchiveError.invalidArchive.localizedDescription
             throw ArchiveError.invalidArchive
         }
-    }
-
-    func delete(_ item: ArchiveItem) throws {
-        let key = try activeKey()
-        guard items.contains(item) else { return }
-        let result: (catalog: ArchiveCatalog, cleaned: Bool)
-        do {
-            result = try disk.delete(item, from: ArchiveCatalog(items: items), key: key)
-        } catch {
-            throw ArchiveError.fileWrite
-        }
-        items = result.catalog.items
-        if !result.cleaned { message = ArchiveError.cleanupPending.localizedDescription }
     }
 
     private func activeKey() throws -> SymmetricKey {

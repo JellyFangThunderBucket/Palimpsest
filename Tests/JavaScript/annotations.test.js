@@ -71,14 +71,37 @@ test("search checks URL, title, quote and note as literal strings", () => {
   assert.equal(A.matches(record, "absent"), false);
 });
 
-test("background authorizes callers, persists mutations and reports failed writes", async () => {
+test("sidebar messages preserve v1 records and keep Archive discovery in trusted contexts", async () => {
   const storage = {};
+  const url = "https://site.example/chapter?q=1#/scene";
+  const sibling = "https://site.example/other";
+  const literal = "<img src=x onerror=alert(1)>";
+  const anchorData = anchor("before 🧭 after", "🧭");
+  const token = "25".repeat(16);
+  const workspaceURL = "safari-web-extension://test/workspace.html";
+  const panelURL = "safari-web-extension://test/panel.html";
+  const opened = [];
+  const forwarded = [];
   let fail = false;
+  let calls;
+
   function launch() {
-    let dispatch;
     const browser = {
       runtime: {id: "extension", getURL: path => "safari-web-extension://test/" + path,
-        onMessage: {addListener: handler => {dispatch = handler;}}},
+        onMessage: {addListener: message => {calls = {...calls, message};}}},
+      action: {onClicked: {addListener: action => {calls = {...calls, action};}}},
+      tabs: {
+        async sendMessage(id, message) {
+          forwarded.push(message);
+          if (id !== 1) throw Error("No content script");
+          if (message.type === "ui.context" && (!message.token || message.token === token)) {
+            return {url, panel: "search", resolved: {}};
+          }
+          if (message.type === "ui.selection") return {url, title: literal, anchor: anchorData};
+          if (message.type === "ui.toggle") return {available: true};
+        },
+        async create(options) { opened.push(options.url); }
+      },
       storage: {local: {
         async get(key) { return key ? Object.hasOwn(storage, key) ? {[key]: structuredClone(storage[key])} : {} : structuredClone(storage); },
         async set(update) {
@@ -91,38 +114,56 @@ test("background authorizes callers, persists mutations and reports failed write
     for (const file of ["annotations.js", "background.js"]) {
       vm.runInContext(readFileSync(path.join(__dirname, base, file), "utf8"), context);
     }
-    return dispatch;
+    return calls;
   }
 
-  let dispatch = launch();
-  const page = {id: "extension", url: "https://site.example/from", tab: {id: 1}, frameId: 0};
-  const popup = {id: "extension", url: "safari-web-extension://test/popup.html"};
-  const url = "https://site.example/chapter?q=1#/scene";
-  const literal = "<img src=x onerror=alert(1)>";
-  const make = {type: "page.create", url, anchor: anchor("before 🧭 after", "🧭"), title: literal, note: ""};
-  assert.ok((await dispatch(make, page)).error);
-  await dispatch({type: "popup.site", url, enabled: true}, popup);
-  assert.ok((await dispatch(make, {...page, frameId: 1})).error);
-  assert.ok((await dispatch(make, {...page, url: "https://different.example/"})).error);
-  assert.ok((await dispatch({type: "popup.list", url}, page)).error);
+  const page = {id: "extension", url, tab: {id: 1}, frameId: 0};
+  const workspace = {id: "extension", url: workspaceURL + "#settings/1", frameId: 0};
+  const frame = {id: "extension", url: panelURL + "#search/" + token + "/1", tab: {id: 1}, frameId: 2};
+  const source = 1;
+  let {message: dispatch, action} = launch();
+  assert.ok((await dispatch({type: "ui.data", source}, page)).error);
+  assert.ok((await dispatch({type: "ui.data", source, token: "11".repeat(16)}, frame)).error);
+  assert.ok((await dispatch({type: "ui.data", source, token}, {...frame, frameId: 0})).error);
+  assert.ok((await dispatch({type: "page.load", url}, {...page, frameId: 2})).error);
+  assert.ok((await dispatch({type: "page.load", url: "https://different.example/"}, page)).error);
 
-  const {record} = await dispatch(make, page);
+  await action({id: 1});
+  await action({id: 2});
+  assert.deepEqual(opened, [workspaceURL + "#settings/2"]);
+
+  await dispatch({type: "ui.site", source, enabled: true}, workspace);
+  const {record} = await dispatch({type: "ui.create", source, note: "Browser note"}, workspace);
   assert.ok(A.validID(record.id));
   assert.equal(record.title, literal);
-  dispatch = launch();
-  assert.equal((await dispatch({type: "page.load", url}, page)).records[0].id, record.id);
-  assert.equal((await dispatch({type: "page.load", url: "https://site.example/other"}, page)).records.length, 0);
+  assert.equal(forwarded.some(message => Object.hasOwn(message, "note")), false);
 
-  const edit = {type: "popup.note", url, id: record.id, note: literal};
+  ({message: dispatch} = launch());
+  const restored = (await dispatch({type: "page.load", url}, page)).records[0];
+  assert.equal(restored.id, record.id);
+  assert.equal(restored.note, undefined);
+  assert.equal((await dispatch({type: "page.load", url: sibling}, page)).records.length, 0);
+
+  const edit = {type: "ui.note", source, url, id: record.id, note: literal};
   fail = true;
-  assert.ok((await dispatch(edit, popup)).error);
-  assert.equal((await dispatch({type: "popup.list", url}, popup)).records[0].note, "");
+  assert.ok((await dispatch(edit, workspace)).error);
+  assert.equal((await dispatch({type: "ui.data", source}, workspace)).records[0].note, "Browser note");
   fail = false;
-  await dispatch(edit, popup);
-  assert.equal((await dispatch({type: "popup.list", url}, popup)).records[0].note, literal);
-  await dispatch({type: "popup.site", url, enabled: false}, popup);
+  await dispatch(edit, workspace);
+  assert.equal((await dispatch({type: "ui.data", source, token}, frame)).records[0].note, literal);
+
+  const customName = "Reading Room";
+  assert.ok((await dispatch({type: "ui.rename", source, token, name: customName}, frame)).error);
+  await dispatch({type: "ui.rename", source, name: customName}, workspace);
+  assert.equal((await dispatch({type: "ui.data", source, token}, frame)).name, customName);
+  assert.equal((await dispatch({type: "page.load", url}, page)).name, undefined);
+  await dispatch({type: "ui.openArchive", source, token}, frame);
+  assert.equal(opened.at(-1), workspaceURL + "#archive");
+  assert.equal(forwarded.some(message => JSON.stringify(message).includes(customName)), false);
+
+  await dispatch({type: "ui.site", source, enabled: false}, workspace);
   assert.equal((await dispatch({type: "page.load", url}, page)).records.length, 0);
-  assert.equal((await dispatch({type: "popup.list", url}, popup)).records.length, 1);
-  await dispatch({type: "popup.delete", url, id: record.id}, popup);
-  assert.equal((await dispatch({type: "popup.list", url}, popup)).records.length, 0);
+  assert.equal((await dispatch({type: "ui.data", source}, workspace)).records.length, 1);
+  await dispatch({type: "ui.delete", source, url, id: record.id}, workspace);
+  assert.equal((await dispatch({type: "ui.data", source}, workspace)).records.length, 0);
 });

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Scriptorium",
-  "version": "0.1.0",
-  "description": "Save and restore text highlights and notes on sites you enable.",
+  "version": "0.2.0",
+  "description": "Palimpsest annotations and a private, encrypted Archive in Safari.",
   "permissions": ["storage", "activeTab"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": {
@@ -10,14 +10,20 @@
     "persistent": false
   },
   "action": {
-    "default_title": "Scriptorium",
-    "default_popup": "popup.html"
+    "default_title": "Toggle Palimpsest"
   },
   "content_scripts": [{
     "matches": ["http://*/*", "https://*/*"],
-    "js": ["annotations.js", "anchors.js", "content.js"],
+    "js": ["annotations.js", "anchors.js", "activity.js", "content.js"],
     "css": ["highlight.css"],
     "run_at": "document_idle",
     "all_frames": false
-  }]
+  }],
+  "web_accessible_resources": [{
+    "resources": ["panel.html"],
+    "matches": ["http://*/*", "https://*/*"]
+  }],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'; img-src 'self' blob:; base-uri 'none'; form-action 'none'"
+  }
 }

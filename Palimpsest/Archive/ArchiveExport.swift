@@ -1,7 +1,6 @@
 import Foundation
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 struct ArchiveExport: Identifiable {
     let id: UUID
@@ -14,17 +13,10 @@ struct ArchiveExport: Identifiable {
         try? FileManager.default.removeItem(at: root)
     }
 
-    static func prepare(item: ArchiveItem, bytes: Data) throws -> ArchiveExport {
+    static func prepareTransfer(bytes: Data) throws -> ArchiveExport {
         let id = UUID()
         let directory = root.appendingPathComponent(id.uuidString, isDirectory: true)
-        let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/\\:"))
-        let safeName = item.name.components(separatedBy: forbidden).joined(separator: "_")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let name = safeName.isEmpty || safeName.hasPrefix(".") || safeName.utf8.count > 240 ? "Export" : safeName
-        let ext = UTType(item.type)?.preferredFilenameExtension
-        let filename = URL(fileURLWithPath: name).pathExtension.isEmpty && ext != nil
-            ? name + "." + (ext ?? "") : name
-        let url = directory.appendingPathComponent(filename)
+        let url = directory.appendingPathComponent("Palimpsest-" + String(id.uuidString.prefix(8)) + ".palimpsest-transfer")
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                     attributes: [.protectionKey: FileProtectionType.complete])
