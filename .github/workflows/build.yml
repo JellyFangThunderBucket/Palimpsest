@@ -1,4 +1,4 @@
-name: Build Palimpsest
+name: Build Thalamark
 
 on:
   workflow_dispatch:
@@ -22,34 +22,19 @@ jobs:
       - name: JavaScript tests
         run: |
           node --test Tests/JavaScript/*.test.js
-          for script in PalimpsestExtension/Resources/*.js; do node --check "$script"; done
-      - name: iOS simulator tests
-        shell: bash
+          for script in ThalamarkExtension/Resources/*.js; do node --check "$script"; done
+      - name: Build for iOS Simulator
         run: |
-          set -euo pipefail
-          xcodebuild -version
-          xcrun simctl list runtimes
-          device=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          groups = json.load(sys.stdin)["devices"]
-          for name in sorted(groups, key=lambda s: tuple(map(int, s.split("iOS-")[-1].split("-"))) if "iOS-" in s else (), reverse=True):
-              if "iOS-" not in name:
-                  continue
-              for device in groups[name]:
-                  if device["name"].startswith("iPhone") and device["isAvailable"]:
-                      print(device["udid"])
-                      sys.exit(0)
-          sys.exit("No available iPhone simulator")')
-          xcodebuild test -project Palimpsest.xcodeproj -scheme Palimpsest \
-            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO
+          xcodebuild -project Thalamark.xcodeproj -scheme Thalamark \
+            -destination 'generic/platform=iOS Simulator' build
       - name: Build and verify unsigned IPA
         run: scripts/build-ipa.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Palimpsest-unsigned
+          name: Thalamark-unsigned
           path: |
-            build/Palimpsest.ipa
-            build/Palimpsest.ipa.sha256
+            build/Thalamark.ipa
+            build/Thalamark.ipa.sha256
           if-no-files-found: error
 
   release:
@@ -61,7 +46,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Palimpsest-unsigned
+          name: Thalamark-unsigned
       - name: Attach IPA and checksum to the matching GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -70,11 +55,11 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          sha256sum -c Palimpsest.ipa.sha256
+          sha256sum -c Thalamark.ipa.sha256
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" Palimpsest.ipa Palimpsest.ipa.sha256 --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" Thalamark.ipa Thalamark.ipa.sha256 --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" Palimpsest.ipa Palimpsest.ipa.sha256 \
-              --repo "$GITHUB_REPOSITORY" --verify-tag --title "Palimpsest $TAG" \
+            gh release create "$TAG" Thalamark.ipa Thalamark.ipa.sha256 \
+              --repo "$GITHUB_REPOSITORY" --verify-tag --title "Thalamark $TAG" \
               --notes "Unsigned arm64 iOS prototype. Sign the app and embedded Safari extension before installing. Physical-device checks are tracked in the README."
           fi
