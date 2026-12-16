@@ -4,7 +4,7 @@ const { readFileSync } = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
-const base = "../../PalimpsestExtension/Resources";
+const base = "../../ThalamarkExtension/Resources";
 const A = require(base + "/annotations.js");
 const { capture, resolve, ranges } = require(base + "/anchors.js");
 const fixture = readFileSync(path.join(__dirname, "../Fixtures/anchor-page.txt"), "utf8");
@@ -73,6 +73,7 @@ test("search checks URL, title, quote and note as literal strings", () => {
 
 test("sidebar messages preserve v1 records and keep Archive discovery in trusted contexts", async () => {
   const storage = {};
+  const session = {};
   const url = "https://site.example/chapter?q=1#/scene";
   const sibling = "https://site.example/other";
   const literal = "<img src=x onerror=alert(1)>";
@@ -102,13 +103,20 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
         },
         async create(options) { opened.push(options.url); }
       },
-      storage: {local: {
-        async get(key) { return key ? Object.hasOwn(storage, key) ? {[key]: structuredClone(storage[key])} : {} : structuredClone(storage); },
-        async set(update) {
-          if (fail) throw new Error("Quota");
-          Object.assign(storage, structuredClone(update));
+      storage: {
+        local: {
+          async get(key) { return key ? Object.hasOwn(storage, key) ? {[key]: structuredClone(storage[key])} : {} : structuredClone(storage); },
+          async set(update) {
+            if (fail) throw new Error("Quota");
+            Object.assign(storage, structuredClone(update));
+          }
+        },
+        session: {
+          async get(key) { return key ? Object.hasOwn(session, key) ? {[key]: session[key]} : {} : {...session}; },
+          async set(update) { Object.assign(session, update); },
+          async remove(keys) { for (const key of [keys].flat()) delete session[key]; }
         }
-      }}
+      }
     };
     const context = vm.createContext({browser, URL, crypto: {randomUUID}});
     for (const file of ["annotations.js", "background.js"]) {
@@ -157,8 +165,24 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
   await dispatch({type: "ui.rename", source, name: customName}, workspace);
   assert.equal((await dispatch({type: "ui.data", source, token}, frame)).name, customName);
   assert.equal((await dispatch({type: "page.load", url}, page)).name, undefined);
-  await dispatch({type: "ui.openArchive", source, token}, frame);
-  assert.equal(opened.at(-1), workspaceURL + "#archive");
+  const open = {type: "ui.openArchive", source, token};
+  assert.ok((await dispatch(open, frame)).error);
+  assert.ok((await dispatch({...open, name: customName.toLowerCase()}, frame)).error);
+  assert.ok((await dispatch({...open, name: customName}, page)).error);
+  assert.equal(opened.length, 1);
+  assert.equal((await dispatch({...open, name: customName}, workspace)).opened, false);
+  assert.equal((await dispatch({...open, name: customName}, frame)).opened, true);
+  assert.match(opened.at(-1), /workspace\.html#open\/[0-9a-f]{32}$/);
+  const receipt = opened.at(-1).split("/").at(-1);
+  const consume = {type: "ui.consumeArchive", launch: receipt};
+  assert.ok((await dispatch(consume, frame)).error);
+  assert.ok((await dispatch(consume, {...workspace, frameId: 2})).error);
+  assert.ok((await dispatch({...consume, launch: "12".repeat(16)}, workspace)).error);
+  ({message: dispatch} = launch());
+  assert.equal((await dispatch(consume, {...workspace, url: opened.at(-1)})).error, undefined);
+  assert.ok((await dispatch(consume, workspace)).error);
+  assert.equal(Object.keys(session).length, 0);
+  assert.ok(opened.every(url => !url.includes(customName)));
   assert.equal(forwarded.some(message => JSON.stringify(message).includes(customName)), false);
 
   await dispatch({type: "ui.site", source, enabled: false}, workspace);

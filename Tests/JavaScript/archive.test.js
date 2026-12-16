@@ -1,9 +1,9 @@
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const {createCipheriv, pbkdf2Sync} = require("node:crypto");
-const C = require("../../PalimpsestExtension/Resources/vault-crypto.js");
-const {Conflict} = require("../../PalimpsestExtension/Resources/vault-db.js");
-const {Vault} = require("../../PalimpsestExtension/Resources/vault.js");
+const C = require("../../ThalamarkExtension/Resources/vault-crypto.js");
+const {Conflict} = require("../../ThalamarkExtension/Resources/vault-db.js");
+const {Vault} = require("../../ThalamarkExtension/Resources/vault.js");
 
 const passphrase = "tutor-archive-nuance-ink-fixture";
 const name = "Private journal test fixture.txt";
