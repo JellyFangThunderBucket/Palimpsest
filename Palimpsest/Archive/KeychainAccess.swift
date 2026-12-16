@@ -15,7 +15,7 @@ enum KeychainAccess {
         var error: NSError?
         context.localizedFallbackTitle = ""
         context.touchIDAuthenticationAllowableReuseDuration = 0
-        context.localizedReason = "Unlock the Palimpsest Archive."
+        context.localizedReason = "Unlock legacy Palimpsest files for migration."
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error),
               context.biometryType == .faceID else {
             throw ArchiveError.unavailable
@@ -38,20 +38,4 @@ enum KeychainAccess {
         }
     }
 
-    static func create(context: LAContext) throws -> SymmetricKey {
-        guard let control = SecAccessControlCreateWithFlags(
-            nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, .biometryCurrentSet, nil
-        ) else { throw ArchiveError.unavailable }
-        let key = SymmetricKey(size: .bits256)
-        var query = item
-        query[kSecAttrAccessControl as String] = control
-        query[kSecUseAuthenticationContext as String] = context
-        query[kSecValueData as String] = key.withUnsafeBytes { Data($0) }
-        guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess else {
-            throw ArchiveError.authenticationFailed
-        }
-        // Read back through the protected Keychain path before committing the vault.
-        guard let stored = try load(context: context) else { throw ArchiveError.missingKey }
-        return stored
-    }
 }

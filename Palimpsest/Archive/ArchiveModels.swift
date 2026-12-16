@@ -1,6 +1,6 @@
 import Foundation
 
-struct ArchiveItem: Codable, Equatable, Identifiable {
+struct ArchiveItem: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
     let name: String
     let type: String
@@ -36,7 +36,7 @@ struct ArchiveImport {
 
 enum ArchiveError: LocalizedError {
     case locked, unavailable, cancelled, authenticationFailed, missingKey, invalidArchive
-    case tooLarge, unsupportedFile, fileRead, fileWrite, cleanupPending
+    case tooLarge, unsupportedFile, fileRead, fileWrite, invalidTransferPassphrase
 
     var errorDescription: String? {
         switch self {
@@ -50,7 +50,7 @@ enum ArchiveError: LocalizedError {
         case .unsupportedFile: return "Select a regular file or an available photo or video."
         case .fileRead: return "The file could not be read."
         case .fileWrite: return "The change could not be saved."
-        case .cleanupPending: return "The item was removed from the Archive. Encrypted file cleanup will be retried on the next unlock."
+        case .invalidTransferPassphrase: return "Choose a transfer passphrase with at least 16 characters and at most 1,024 UTF-8 bytes."
         }
     }
 }

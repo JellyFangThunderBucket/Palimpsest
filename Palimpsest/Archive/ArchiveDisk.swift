@@ -30,7 +30,7 @@ struct ArchiveDisk: Sendable {
         try save(ArchiveCatalog(), key: key)
     }
 
-    func load(key: SymmetricKey) throws -> ArchiveCatalog {
+    func load(key: SymmetricKey, recoverOrphans: Bool = true) throws -> ArchiveCatalog {
         let envelope = try Data(contentsOf: catalogURL)
         let data = try ArchiveCrypto.open(envelope, key: key, kind: .catalog)
         let catalog = try JSONDecoder().decode(ArchiveCatalog.self, from: data)
@@ -48,7 +48,7 @@ struct ArchiveDisk: Sendable {
         }
 
         // Only prune UUID envelopes orphaned by an interrupted import or committed deletion.
-        for file in files where file.pathExtension == "palm" {
+        for file in files where recoverOrphans && file.pathExtension == "palm" {
             let name = file.deletingPathExtension().lastPathComponent
             if let id = UUID(uuidString: name), name == id.uuidString.lowercased(), !ids.contains(id) {
                 try? manager.removeItem(at: file)

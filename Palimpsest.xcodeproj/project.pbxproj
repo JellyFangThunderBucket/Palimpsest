@@ -67,7 +67,7 @@
 		000000000000000000000008 = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
-			path = ArchiveImport.swift;
+			path = LegacyTransfer.swift;
 			sourceTree = "<group>";
 		};
 		000000000000000000000009 = {
@@ -127,13 +127,13 @@
 		000000000000000000000012 = {
 			isa = PBXFileReference;
 			lastKnownFileType = text.html;
-			path = popup.html;
+			path = panel.html;
 			sourceTree = "<group>";
 		};
 		000000000000000000000013 = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.javascript;
-			path = popup.js;
+			path = panel.js;
 			sourceTree = "<group>";
 		};
 		000000000000000000000014 = {
@@ -219,6 +219,15 @@
 				000000000000000000000012,
 				000000000000000000000013,
 				000000000000000000000014,
+				000000000000000000000055,
+				000000000000000000000057,
+				000000000000000000000059,
+				00000000000000000000005B,
+				00000000000000000000005D,
+				00000000000000000000005F,
+				000000000000000000000061,
+				000000000000000000000063,
+				000000000000000000000065,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -268,8 +277,8 @@
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				MARKETING_VERSION = 0.1.0;
-				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 0.2.0;
+				CURRENT_PROJECT_VERSION = 2;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				ENABLE_TESTABILITY = YES;
 			};
@@ -283,8 +292,8 @@
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				MARKETING_VERSION = 0.1.0;
-				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 0.2.0;
+				CURRENT_PROJECT_VERSION = 2;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 			};
 		};
@@ -360,6 +369,15 @@
 				00000000000000000000002D,
 				00000000000000000000002E,
 				00000000000000000000002F,
+				000000000000000000000056,
+				000000000000000000000058,
+				00000000000000000000005A,
+				00000000000000000000005C,
+				00000000000000000000005E,
+				000000000000000000000060,
+				000000000000000000000062,
+				000000000000000000000064,
+				000000000000000000000066,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -612,6 +630,7 @@
 				00000000000000000000004B,
 				00000000000000000000004C,
 				00000000000000000000004D,
+				000000000000000000000067,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -682,6 +701,100 @@
 			dependencies = (
 			);
 			buildConfigurationList = 000000000000000000000053;
+		};
+		000000000000000000000055 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.javascript;
+			path = activity.js;
+			sourceTree = "<group>";
+		};
+		000000000000000000000056 = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000055;
+		};
+		000000000000000000000057 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.html;
+			path = workspace.html;
+			sourceTree = "<group>";
+		};
+		000000000000000000000058 = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000057;
+		};
+		000000000000000000000059 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.javascript;
+			path = workspace.js;
+			sourceTree = "<group>";
+		};
+		00000000000000000000005A = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000059;
+		};
+		00000000000000000000005B = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.css;
+			path = ui.css;
+			sourceTree = "<group>";
+		};
+		00000000000000000000005C = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000005B;
+		};
+		00000000000000000000005D = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.javascript;
+			path = ui.js;
+			sourceTree = "<group>";
+		};
+		00000000000000000000005E = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000005D;
+		};
+		00000000000000000000005F = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.javascript;
+			path = archive-ui.js;
+			sourceTree = "<group>";
+		};
+		000000000000000000000060 = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000005F;
+		};
+		000000000000000000000061 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.javascript;
+			path = vault-crypto.js;
+			sourceTree = "<group>";
+		};
+		000000000000000000000062 = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000061;
+		};
+		000000000000000000000063 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.javascript;
+			path = vault-db.js;
+			sourceTree = "<group>";
+		};
+		000000000000000000000064 = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000063;
+		};
+		000000000000000000000065 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.javascript;
+			path = vault.js;
+			sourceTree = "<group>";
+		};
+		000000000000000000000066 = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000065;
+		};
+		000000000000000000000067 = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000008;
 		};
 	};
 	rootObject = 000000000000000000000001;
