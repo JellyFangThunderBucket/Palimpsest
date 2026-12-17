@@ -132,7 +132,6 @@ globalThis.PrivateNavigation = (() => {
         });
         button.replaceChildren(Activity.icon(icon), U.element("span", name));
         if (menu) button.setAttribute("aria-expanded", "false");
-        else button.classList.add("private-command");
         buttons.set(name, button);
         bar.append(button);
       }

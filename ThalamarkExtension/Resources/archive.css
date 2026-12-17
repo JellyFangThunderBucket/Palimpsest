@@ -117,7 +117,7 @@
 }
 .private-panel .warning {
   border-inline-start: 3px solid var(--solstice-structure);
-  background: var(--solstice-primary);
+  background: var(--solstice-important);
 }
 .private-row {
   display: grid;
