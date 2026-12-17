@@ -22,7 +22,7 @@ The left activity bar keeps **Annotations**, **Search**, and **Settings** and ad
 - **Reading Mode** shows a plain-text preview and opens a full reader in a Thalamark tab. It extracts readable page text while skipping controls, navigation, and hidden content.
 - **Page Info** shows the title, domain, URL, readable word count, and reading-time estimate at 220 words per minute.
 
-Deleting an annotation updates the current page highlight and open results once storage commits the change. Deletion persists across reloads and browser sessions. The activity bar remains available through Safari’s extension action. On pages that cannot embed a drawer, its tools open in a Thalamark tab.
+The activity bar starts closed on every page visit. Choose Thalamark in Safari’s page menu to open it. Saved highlights still restore on enabled sites. Deleting an annotation updates the highlight and open results once storage commits the change. Deletion persists across reloads and browser sessions. On pages that cannot embed a drawer, its tools open in a Thalamark tab.
 
 ## Open the Archive in Safari
 
