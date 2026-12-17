@@ -2,9 +2,18 @@
 
 globalThis.ArchiveUI = (() => {
   const U = ThalamarkUI;
-  const C = VaultCrypto;
   const row = PrivateNavigation.row;
-  const images = new Set(["image/jpeg", "image/png", "image/gif", "image/webp", "image/avif", "image/heic", "image/heif"]);
+  const sizes = ["B", "KB", "MB", "GB"];
+  const sizeFormat = new Intl.NumberFormat(undefined, {maximumFractionDigits: 1});
+
+  function fileSize(bytes) {
+    let unit = 0;
+    while (bytes >= 1000 && unit < sizes.length - 1) {
+      bytes /= 1000;
+      unit++;
+    }
+    return sizeFormat.format(bytes) + " " + sizes[unit];
+  }
 
   function filename(name) {
     const clean = name.replace(/[\/\\:\u0000-\u001f\u007f]/g, "_").trim();
@@ -33,12 +42,17 @@ globalThis.ArchiveUI = (() => {
     const pickers = new Map();
     let exists;
     let picking = false;
+    let pickerFolder = null;
     let pending;
     let generation = 0;
     let timer;
-    let running = false;
+    let running;
+    let thumbnailRead;
     let disposed = false;
     let cancelRename;
+    let closePreview;
+    let folderID = null;
+    let thumbnailView = false;
 
     for (const kind of ["file", "photo", "transfer"]) {
       const picker = U.input("file");
@@ -46,14 +60,16 @@ globalThis.ArchiveUI = (() => {
       // A Safari system picker may temporarily hide the tab and lock the Archive.
       picker.addEventListener("cancel", () => {
         picking = false;
+        pickerFolder = null;
         if (!vault.unlocked) lock();
       });
       picker.addEventListener("change", () => {
         picking = false;
         const file = picker.files?.[0];
         picker.value = "";
+        if (file && !disposed) pending = {file, kind, folderID: pickerFolder, until: Date.now() + 120_000};
+        pickerFolder = null;
         if (!file || disposed) return;
-        pending = {file, kind, until: Date.now() + 120_000};
         if (vault.unlocked) {
           if (kind === "transfer") showImport();
           else importPending(undefined, showImport());
@@ -68,8 +84,14 @@ globalThis.ArchiveUI = (() => {
     function lock(message = "Archive locked.", keepPicker = false) {
       generation++;
       vault.lock();
+      closePreview?.();
       cancelRename?.();
-      if (!keepPicker) pending = undefined;
+      if (!keepPicker) {
+        pending = undefined;
+        pickerFolder = null;
+      }
+      folderID = null;
+      thumbnailView = false;
       clearTimeout(timer);
       navigation.remove();
       if (!disposed && keepPicker) {
@@ -93,11 +115,12 @@ globalThis.ArchiveUI = (() => {
 
     function act(task, notes = report) {
       if (running || disposed) return;
-      running = true;
       const start = generation;
       const wasUnlocked = vault.unlocked;
       notes.textContent = "";
-      return Promise.resolve().then(() => task(start)).then(message => {
+      running = Promise.resolve(thumbnailRead).then(() => {
+        if (!disposed && start === generation) return task(start);
+      }).then(message => {
         if (!disposed && start === generation) notes.textContent = message ?? "";
       }, error => {
         if (!disposed && start === generation) {
@@ -105,7 +128,24 @@ globalThis.ArchiveUI = (() => {
           if (!vault.unlocked && wasUnlocked) lock(message);
           else notes.textContent = message;
         }
-      }).finally(() => { running = false; });
+      }).finally(() => { running = undefined; });
+      return running;
+    }
+
+    async function readThumbnail(id, signal) {
+      // Give file actions priority and serialize vault reads with catalog changes.
+      while (running || thumbnailRead) await (running ?? thumbnailRead);
+      if (signal.aborted || !vault.unlocked) return;
+      const start = generation;
+      const read = vault.read(id);
+      thumbnailRead = read.then(() => {}, () => {});
+      try {
+        return await read;
+      } catch (error) {
+        if (!disposed && start === generation && !vault.unlocked) lock(error.message);
+      } finally {
+        thumbnailRead = undefined;
+      }
     }
 
     function password(mode = "current-password") {
@@ -175,58 +215,199 @@ globalThis.ArchiveUI = (() => {
       }));
     }
 
-    function showFiles(message) {
+    function tool(label, icon, action) {
+      const button = U.button(label, action);
+      button.replaceChildren(Activity.icon(icon));
+      button.setAttribute("aria-label", label);
+      button.title = label;
+      return button;
+    }
+
+    function showFiles(message, focusView = false) {
       const list = U.element("div");
-      const items = vault.items;
+      const folders = vault.folders;
+      const folder = folders.find(entry => entry.id === folderID);
+      const subfolders = folders.filter(entry => entry.parentID === folderID);
+      const files = vault.items.filter(file => (file.folderID ?? null) === folderID);
+      const controls = U.element("div");
+      controls.className = "archive-file-tools";
+      const views = U.element("div");
+      views.setAttribute("role", "group");
+      views.setAttribute("aria-label", "File view");
+      function setView(value) {
+        if (thumbnailView === value) return;
+        thumbnailView = value;
+        showFiles(undefined, true);
+      }
+      const textView = tool("List view", "list", () => setView(false));
+      const gridView = tool("Thumbnail view", "grid", () => setView(true));
+      textView.setAttribute("aria-pressed", String(!thumbnailView));
+      gridView.setAttribute("aria-pressed", String(thumbnailView));
+      views.append(textView, gridView);
+      const add = tool("New folder", "new-folder", (_, trigger) => editFolder(null, trigger));
+      add.setAttribute("aria-expanded", "false");
+      controls.append(add, views);
+      list.append(controls);
       if (message) {
         const status = U.status();
         status.textContent = message;
         list.append(status);
       }
-      if (!items.length) list.append(U.element("p", "No files imported."));
-      for (const item of items) {
-        list.append(row(item.name, "file", (_, control) => fileActions(item, control), {submenu: true}));
+      if (folder) {
+        list.append(row("Parent folder", "dismiss", () => {
+          folderID = folder.parentID;
+          showFiles();
+        }), row("Folder settings", "settings", (_, trigger) => folderSettings(folder, trigger), {submenu: true}));
       }
-      navigation.open("Files", "Files", list);
+      if (!subfolders.length && !files.length) list.append(U.element("p", folder ? "Folder is empty." : "No files imported."));
+      const entries = U.element("div");
+      const targets = new Map();
+      if (thumbnailView) entries.className = "archive-grid";
+
+      function entry(name, icon, action, file) {
+        const control = row(name, icon, action, {submenu: true});
+        const label = control.children[1];
+        const title = U.element("span", name);
+        title.className = "archive-file-name";
+        label.replaceChildren(title);
+        control.setAttribute("aria-label", name);
+        control.title = name;
+        if (file) {
+          const size = fileSize(file.size);
+          label.append(U.element("small", size));
+          control.setAttribute("aria-description", size);
+        }
+        if (thumbnailView) {
+          const placeholder = control.firstElementChild;
+          const media = U.element("span");
+          media.className = "archive-thumbnail";
+          media.append(placeholder);
+          if (file && ArchiveImages.supports(file.mime)) {
+            const image = U.element("img");
+            image.alt = "";
+            image.hidden = true;
+            media.append(image);
+            targets.set(media, {image, file, placeholder});
+          }
+          control.prepend(media);
+        }
+        entries.append(control);
+      }
+
+      for (const subfolder of subfolders) {
+        entry(subfolder.name, "folder", () => {
+          folderID = subfolder.id;
+          showFiles();
+        });
+      }
+      for (const file of files) entry(file.name, "file", (_, trigger) => fileActions(file, trigger), file);
+      list.append(entries);
+      const cleanup = ArchiveImages.loadThumbnails(targets, readThumbnail);
+      navigation.open("Files", folder?.name ?? "Files", list,
+        {wide: thumbnailView, menu: true, cleanup, focus: !focusView});
+      if (focusView) (thumbnailView ? gridView : textView).focus({preventScroll: true});
+    }
+
+    function nameField(value, limit) {
+      const name = U.input("text", limit);
+      name.value = value;
+      name.required = true;
+      name.autocomplete = "off";
+      name.spellcheck = false;
+      name.enterKeyHint = "done";
+      return name;
+    }
+
+    function editFolder(folder, trigger) {
+      const panel = U.element("div");
+      const notes = U.status();
+      const name = nameField(folder?.name ?? "", 255);
+      panel.append(form(folder ? "Save name" : "Create folder", [U.label("Folder name", name)], () => act(async start => {
+        if (folder) await vault.renameFolder(folder.id, name.value);
+        else await vault.createFolder(name.value, folderID);
+        if (start === generation) showFiles(folder ? "Folder renamed." : "Folder created.");
+      }, notes)), notes);
+      navigation.push(folder ? "Rename folder" : "New folder", panel, {wide: true, trigger});
+    }
+
+    function folderSettings(folder, trigger) {
+      const menu = U.element("div");
+      menu.append(row("Rename folder", "folder", (_, control) => editFolder(folder, control), {submenu: true}),
+        row("Delete empty folder", "delete", (_, control) => confirmDelete(folder, control, true),
+          {submenu: true, important: true}));
+      navigation.push("Folder settings", menu, {trigger});
     }
 
     function fileActions(item, trigger) {
       const menu = U.element("div");
-      menu.append(U.element("p", new Intl.NumberFormat().format(item.size) + " bytes"));
-      if (images.has(item.mime) || item.mime.startsWith("text/")) {
-        menu.append(row("Preview", "preview", (_, control) => showPreview(item, control), {submenu: true}));
+      const image = ArchiveImages.supports(item.mime);
+      menu.append(U.element("p", fileSize(item.size)));
+      if (image || item.mime.startsWith("text/")) {
+        const preview = row("Preview", "preview", (_, control) => showPreview(item, control), {submenu: !image});
+        if (image) preview.setAttribute("aria-haspopup", "dialog");
+        menu.append(preview);
       }
-      menu.append(row("Export file", "share", (_, control) => showExport(item, control), {submenu: true}),
-        U.element("hr"), row("Delete file", "delete", (_, control) => showDelete(item, control),
+      menu.append(row("Rename or move", "folder", (_, control) => editFile(item, control), {submenu: true}),
+        row("Export file", "share", (_, control) => showExport(item, control), {submenu: true}),
+        U.element("hr"), row("Delete file", "delete", (_, control) => confirmDelete(item, control),
           {submenu: true, important: true}));
       navigation.push(item.name, menu, {trigger});
     }
 
-    function showPreview(item, trigger) {
+    function editFile(item, trigger) {
       const panel = U.element("div");
       const notes = U.status();
-      let imageURL;
+      const name = nameField(item.name, 4096);
+      const destination = U.element("select");
+      destination.setAttribute("aria-label", "Folder");
+      const folders = new Map(vault.folders.map(folder => [folder.id, folder]));
+      function option(name, id) {
+        const choice = U.element("option", name);
+        choice.value = id;
+        destination.append(choice);
+      }
+      option("Files (top level)", "");
+      for (const folder of folders.values()) {
+        const path = [folder.name];
+        for (let parent = folders.get(folder.parentID); parent; parent = folders.get(parent.parentID)) path.push(parent.name);
+        option(path.reverse().join(" / "), folder.id);
+      }
+      destination.value = item.folderID ?? "";
+      const fields = [U.label("File name", name), U.label("Folder", destination)];
+      panel.append(form("Save changes", fields, () => act(async start => {
+        await vault.updateFile(item.id, name.value, destination.value || null);
+        if (start === generation) showFiles("File updated.");
+      }, notes)), notes);
+      navigation.push("Rename or move", panel, {wide: true, trigger});
+    }
+
+    function showPreview(item, trigger) {
+      if (running) return;
+      if (ArchiveImages.supports(item.mime)) {
+        const start = generation;
+        const preview = ArchiveImages.preview(surface, item.name, () => {
+          closePreview = undefined;
+          if (start === generation) trigger.focus({preventScroll: true});
+        });
+        closePreview = preview.close;
+        act(async revision => {
+          const bytes = await vault.read(item.id);
+          if (revision === generation) preview.show(bytes, item.mime);
+        }, preview.notes);
+        return;
+      }
+      const panel = U.element("div");
+      const notes = U.status();
       panel.append(notes);
-      navigation.push("Preview", panel, {wide: true, trigger, cleanup: () => {
-        if (imageURL) URL.revokeObjectURL(imageURL);
-      }});
+      navigation.push("Preview", panel, {wide: true, trigger});
       act(async start => {
         const bytes = await vault.read(item.id);
         if (generation !== start || !panel.isConnected) return;
-        if (images.has(item.mime)) {
-          const image = U.element("img");
-          image.className = "file-preview";
-          image.alt = item.name;
-          imageURL = URL.createObjectURL(new Blob([bytes], {type: item.mime}));
-          image.src = imageURL;
-          panel.append(image);
-        } else {
-          const end = Math.min(bytes.length, 128 * 1024);
-          const preview = U.element("pre", new TextDecoder().decode(bytes.subarray(0, end)));
-          preview.className = "file-preview";
-          panel.append(preview);
-          if (end < bytes.length) panel.append(U.element("p", "Preview truncated."));
-        }
+        const end = Math.min(bytes.length, 128 * 1024);
+        const preview = U.element("pre", new TextDecoder().decode(bytes.subarray(0, end)));
+        preview.className = "file-preview";
+        panel.append(preview);
+        if (end < bytes.length) panel.append(U.element("p", "Preview truncated."));
       }, notes);
     }
 
@@ -262,34 +443,40 @@ globalThis.ArchiveUI = (() => {
       navigation.push("Export file", panel, {wide: true, trigger, cleanup: revoke});
     }
 
-    function showDelete(item, trigger) {
+    function confirmDelete(item, trigger, folder = false) {
       const panel = U.element("div");
       const notes = U.status();
       const confirm = U.button("Confirm deletion", () => act(async start => {
-        await vault.delete(item.id);
-        if (start === generation) showFiles("File deleted.");
+        if (folder) await vault.deleteFolder(item.id);
+        else await vault.delete(item.id);
+        if (start !== generation) return;
+        if (folder) folderID = item.parentID;
+        showFiles(folder ? "Folder deleted." : "File deleted.");
       }, notes));
       confirm.className = "important";
       panel.append(warning("Delete " + item.name + "?"), confirm, U.button("Cancel", () => navigation.back()), notes);
-      navigation.push("Delete file", panel, {wide: true, trigger});
+      navigation.push(folder ? "Delete folder" : "Delete file", panel, {wide: true, trigger});
     }
 
     function choose(kind) {
       if (running) return;
       picking = true;
+      pickerFolder = folderID;
       pickers.get(kind).click();
     }
 
     function showImport() {
       const menu = U.element("div");
       const notes = U.status();
+      if (pending?.until < Date.now()) pending = undefined;
+      const destination = vault.folders.find(folder => folder.id === (pending ? pending.folderID : folderID));
+      if (destination) menu.append(U.element("p", "Import into " + destination.name));
       menu.append(row("Import from Files", "file", () => choose("file")),
         row("Import from Photos", "photo", () => choose("photo")), U.element("hr"),
         row("Import native transfer", "import", () => choose("transfer")),
         U.element("p", "25 MiB per file. Safari may supply a different representation of a Photos asset."),
         notes);
       navigation.open("Import", "Import", menu);
-      if (pending?.until < Date.now()) pending = undefined;
       if (pending) {
         const transfer = U.element("div");
         const status = U.status();
@@ -315,9 +502,10 @@ globalThis.ArchiveUI = (() => {
         return;
       }
       act(async start => {
-        await vault.importFile(input.file, passphrase);
+        await vault.importFile(input.file, passphrase, input.folderID);
         if (start !== generation) return;
         pending = undefined;
+        folderID = input.folderID;
         showFiles(input.kind === "transfer" ? "File migrated." : "File imported.");
       }, notes);
     }

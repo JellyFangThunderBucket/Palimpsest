@@ -51,7 +51,7 @@ done
 [[ $(plist "$extension" NSExtension:NSExtensionPrincipalClass) == ThalamarkExtension.SafariWebExtensionHandler ]]
 for resource in manifest.json annotations.js anchors.js activity.js background.js content.js highlight.css \
   panel.html panel.js workspace.html workspace.js ui.css ui.js page-tools.js tools-ui.js private-navigation.js \
-  archive-ui.js archive.css solstice.js vault-crypto.js vault-db.js vault.js; do
+  archive-ui.js archive-images.js archive.css solstice.js vault-crypto.js vault-db.js vault.js; do
   [[ -s "$extension/$resource" ]]
 done
 node - "$extension/manifest.json" "$(plist "$app" CFBundleShortVersionString)" <<'JS'
@@ -66,7 +66,7 @@ assert.equal(manifest.version, process.argv[3]);
 assert.equal(Object.hasOwn(manifest.action, "default_popup"), false);
 assert.equal(manifest.permissions.includes("nativeMessaging"), false);
 assert.deepEqual(manifest.web_accessible_resources.flatMap(entry => entry.resources), ["panel.html"]);
-const privateResources = /(?:private-navigation|archive-ui|vault(?:-[a-z]+)?)\.js/;
+const privateResources = /(?:private-navigation|archive-(?:ui|images)|vault(?:-[a-z]+)?)\.js/;
 assert.equal(privateResources.test(JSON.stringify(manifest)), false);
 assert.equal(privateResources.test(fs.readFileSync(path.resolve(path.dirname(manifestPath), "panel.html"), "utf8")), false);
 assert.deepEqual(Object.keys(manifest.action.default_icon).map(Number), [16, 19, 32, 38]);

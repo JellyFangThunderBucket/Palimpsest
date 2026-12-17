@@ -84,11 +84,12 @@ globalThis.PrivateNavigation = (() => {
     }
 
     function outside(event) {
-      if (owner && !bar.contains(event.target) && !cascade.contains(event.target)) closeMenu();
+      if (owner && !root.querySelector("dialog[open]") &&
+          !bar.contains(event.target) && !cascade.contains(event.target)) closeMenu();
     }
 
     function keyboard(event) {
-      if (!owner) return;
+      if (!owner || root.querySelector("dialog[open]")) return;
       if (event.key === "Escape") {
         event.preventDefault();
         back();
@@ -146,12 +147,12 @@ globalThis.PrivateNavigation = (() => {
       observer.observe(layer);
     }
 
-    function push(title, content, {wide = false, trigger, cleanup, focus = true} = {}) {
+  function push(title, content, {wide = false, menu = !wide, trigger, cleanup, focus = true} = {}) {
       if (!layer || !owner) return;
       const parent = trigger ? stack.findIndex(entry => entry.node.contains(trigger)) : -1;
       if (parent >= 0) closeFrom(parent + 1);
       const node = U.element("section");
-      node.className = "private-panel" + (wide ? "" : " private-menu");
+      node.className = "private-panel" + (menu ? " private-menu" : "");
       node.setAttribute("aria-label", title);
       const header = U.element("header");
       const previous = U.button(stack.length ? "Back" : "Close menu", back);
