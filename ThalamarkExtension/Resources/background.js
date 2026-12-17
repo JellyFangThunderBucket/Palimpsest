@@ -264,10 +264,42 @@
     if (!ui) return;
     if (!mutations.has(message.type)) return handleUI(message, ui);
     // Serialize commits, while source-tab checks and ordinary reads proceed independently.
-    const response = pending.then(() => handleUI(message, ui));
+    return enqueue(() => handleUI(message, ui));
+  }
+
+  function enqueue(action) {
+    const response = pending.then(action);
     pending = response.catch(() => {});
     return response;
   }
+
+  browser.runtime.onConnect.addListener(port => {
+    if (port.name !== "archive-settings") return;
+    const sender = port.sender;
+    const path = sender?.url?.split(/[?#]/, 1)[0];
+    if (sender?.id !== browser.runtime.id || path !== workspaceURL ||
+        (sender.frameId !== undefined && sender.frameId !== 0)) {
+      port.disconnect();
+      return;
+    }
+    let connected = true;
+    let submitted = false;
+    port.onDisconnect.addListener(() => { connected = false; });
+    port.onMessage.addListener(message => {
+      if (submitted || !connected) return;
+      submitted = true;
+      enqueue(async () => {
+        if (!connected) return;
+        if (!validName(message?.name)) return error("Use an Archive name of 1–120 characters.");
+        await browser.storage.local.set({[nameKey]: message.name});
+        return {saved: true};
+      }).then(reply => {
+        if (connected && reply) port.postMessage(reply);
+      }, () => {
+        if (connected) port.postMessage(error("The new name could not be saved."));
+      }).catch(() => {});
+    });
+  });
 
   browser.runtime.onMessage.addListener((message, sender) => {
     return handle(message, sender).then(result => result ?? error("This Thalamark control is unavailable."),

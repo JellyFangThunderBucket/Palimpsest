@@ -16,7 +16,8 @@
   let renderTimer;
   let drawerTimer;
   let current;
-  let visibilityChosen = false;
+  let activity;
+  let drawer;
   let tabID;
 
   const host = document.createElement("div");
@@ -28,29 +29,31 @@
     width: "max-content", pointerEvents: "none"});
   // Closed shadow isolates styling. The extension-origin frame isolates input and data.
   const shadow = host.attachShadow({mode: "closed"});
-  Activity.styles(shadow);
-  const drawer = document.createElement("section");
-  drawer.id = "thalamark-drawer";
-  const activity = Activity.create(drawer, {onSelect: selectPanel, onDismiss: dismiss});
-  activity.shell.hidden = true;
-  activity.shell.style.pointerEvents = "auto";
   const overlays = document.createElement("div");
-  shadow.append(overlays, activity.shell);
-  Activity.fit(host);
+  shadow.append(overlays);
 
   function mount() {
     if (!host.isConnected) document.documentElement.append(host);
   }
 
   function showBar() {
+    if (!activity) {
+      Activity.styles(shadow);
+      drawer = document.createElement("section");
+      drawer.id = "thalamark-drawer";
+      activity = Activity.create(drawer, {onSelect: selectPanel, onDismiss: dismiss});
+      activity.shell.style.pointerEvents = "auto";
+      Activity.fit(host);
+    }
+    shadow.append(activity.shell);
     mount();
-    activity.shell.hidden = false;
   }
 
   function dismiss() {
-    visibilityChosen = true;
+    if (!activity) return;
     closeDrawer();
-    activity.shell.hidden = true;
+    activity.shell.remove();
+    if (!overlays.childElementCount) host.remove();
   }
 
   function closeDrawer() {
@@ -80,7 +83,6 @@
   }
 
   async function selectPanel(panel) {
-    visibilityChosen = true;
     if (current?.panel === panel) {
       closeDrawer();
       return;
@@ -152,7 +154,7 @@
         if (!rect.width || !rect.height || rect.bottom < 0 || rect.top > innerHeight ||
             rect.right < 0 || rect.left > innerWidth) continue;
         const mark = document.createElement("span");
-        Object.assign(mark.style, {position: "fixed", pointerEvents: "none", background: "rgba(255,223,55,.33)",
+        Object.assign(mark.style, {position: "fixed", pointerEvents: "none", background: Solstice.tokens.active, opacity: "0.58",
           left: rect.left + "px", top: rect.top + "px", width: rect.width + "px", height: rect.height + "px"});
         overlays.append(mark);
       }
@@ -191,12 +193,10 @@
     if (enabled) {
       observer.observe(document.documentElement, {subtree: true, childList: true, characterData: true,
         attributes: true, attributeFilter: ["hidden", "aria-hidden", "contenteditable"]});
-      if (!visibilityChosen) showBar();
     } else {
       observer.disconnect();
       selection = null;
       records = [];
-      if (!visibilityChosen && !current) activity.shell.hidden = true;
       render();
     }
   }
@@ -204,13 +204,9 @@
   async function refresh() {
     const currentURL = A.pageURL(location.href);
     if (url !== currentURL) {
-      const panel = current?.panel;
+      dismiss();
       url = currentURL;
       setEnabled(false);
-      if (panel) {
-        closeDrawer();
-        selectPanel(panel);
-      }
     }
     const request = ++revision;
     try {
@@ -244,6 +240,7 @@
   addEventListener("resize", drawFallback, {passive: true});
   addEventListener("hashchange", scheduleRefresh);
   addEventListener("popstate", scheduleRefresh);
+  addEventListener("pagehide", dismiss);
   addEventListener("pageshow", scheduleRefresh);
   // SPA history mutations do not always dispatch a navigation event.
   setInterval(() => {
@@ -269,8 +266,7 @@
   browser.runtime.onMessage.addListener((message, sender) => {
     if (sender.id !== browser.runtime.id || sender.tab) return;
     if (message?.type === "ui.toggle") {
-      visibilityChosen = true;
-      if (activity.shell.hidden) {
+      if (!activity?.shell.isConnected) {
         rememberSelection();
         showBar();
       } else dismiss();

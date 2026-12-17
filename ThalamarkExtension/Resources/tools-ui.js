@@ -56,7 +56,7 @@ globalThis.BrowsingToolsUI = (() => {
     }
 
     view.append(U.element("p", page.title), link(page),
-      U.button("Share page", () => share({title: page.title, url: page.url})));
+      U.button("Share page", () => share({title: page.title, url: page.url}), "primary"));
     if (page.selection) {
       view.append(U.button("Share selected text", () => share({text: page.selection})));
     } else {
@@ -146,7 +146,7 @@ globalThis.BrowsingToolsUI = (() => {
         const remove = U.element("details");
         remove.append(U.element("summary", "Delete bookmark"), U.button("Confirm deletion", () => {
           act(() => mutate("ui.bookmarkDelete", {id: item.id}), "Bookmark deleted.");
-        }));
+        }, "important"));
         details.append(U.element("summary", "Organize"),
           U.label("Title", title), U.label("Folder", collection),
           U.button("Save changes", () => {
@@ -181,7 +181,7 @@ globalThis.BrowsingToolsUI = (() => {
             U.button("Save this page", () => act(async () => {
               await mutate("ui.bookmarkSave", {title: current.title, folder: folder.value});
               folder.value = "";
-            }, "Page bookmarked.")));
+            }, "Page bookmarked."), "primary"));
         }
         draw(items);
       } finally {

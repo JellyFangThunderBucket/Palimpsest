@@ -1,11 +1,10 @@
 :root {
   font: 16px/1.4 system-ui, sans-serif;
-  color-scheme: light dark;
-  color: CanvasText;
-  background: Canvas;
-  --surface: color-mix(in srgb, CanvasText 4%, Canvas);
-  --active: color-mix(in srgb, CanvasText 12%, Canvas);
-  --rule: color-mix(in srgb, CanvasText 18%, Canvas);
+  color-scheme: only light;
+  color: var(--solstice-structure, #392F5A);
+  background: var(--solstice-paper, #FFF8F0);
+  accent-color: var(--solstice-structure);
+  --rule: color-mix(in srgb, var(--solstice-structure) 22%, var(--solstice-paper));
 }
 
 body { margin: 0; }
@@ -42,11 +41,32 @@ button, summary, .download {
   touch-action: manipulation;
   overflow-wrap: anywhere;
 }
-button { padding: 5px; }
+input, textarea, select {
+  color: inherit;
+  background: var(--solstice-paper);
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+}
+button, .download {
+  padding: 5px;
+  color: inherit;
+  background: var(--solstice-paper);
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+}
+button:active { background: var(--solstice-active); }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible {
+  outline: 2px solid var(--solstice-structure);
+  outline-offset: 1px;
+}
+button.primary, button[type=submit], .download { background: var(--solstice-primary); }
+button.important, .warning { background: var(--solstice-important); }
+.warning { padding: .6rem; border-radius: 7px; }
+a { color: inherit; }
 summary { display: list-item; align-content: center; }
 blockquote { white-space: pre-wrap; padding-left: .4rem; border-left: 2px solid var(--rule); }
 .status:empty { display: none; }
-.status { color: CanvasText; }
+.status { color: inherit; }
 .file-preview { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 img.file-preview { max-width: 100%; height: auto; }
 .private-entry { text-align: left; }
@@ -67,47 +87,3 @@ a { overflow-wrap: anywhere; }
 .thalamark-reader .reading-content p { margin-block: 1rem; }
 .reading-content pre { white-space: pre-wrap; }
 .reading-content li { margin-inline-start: 1rem; list-style: disc; border: 0; padding: .2rem 0; }
-
-#workspace.has-private-navigation {
-  padding-block-end: calc(66px + env(safe-area-inset-bottom, 0px));
-}
-.private-navigation {
-  position: fixed;
-  z-index: 1;
-  top: calc(var(--thalamark-viewport-bottom, 100dvh) - env(safe-area-inset-bottom, 0px) - 8px);
-  left: calc(var(--thalamark-viewport-left, 0px) + var(--thalamark-viewport-width, 100vw) / 2);
-  transform: translate(-50%, -100%);
-  display: flex;
-  gap: 2px;
-  box-sizing: border-box;
-  max-width: calc(var(--thalamark-viewport-width, 100vw) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 16px);
-  padding: 4px;
-  border: 1px solid var(--rule);
-  border-radius: 11px;
-  background: var(--surface);
-  color: CanvasText;
-  animation: thalamark-rise 210ms cubic-bezier(.2,.75,.25,1) both;
-}
-.private-navigation button {
-  flex: 1 0 auto;
-  width: auto;
-  min-width: 44px;
-  min-height: 44px;
-  margin: 0;
-  padding: 0 clamp(5px, 2vw, 16px);
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: inherit;
-  white-space: nowrap;
-}
-.private-navigation button[aria-current="page"],
-.private-navigation button:active { background: var(--active); }
-
-@keyframes thalamark-rise {
-  from { transform: translate(-50%, calc(-100% + 16px)); opacity: 0; }
-  to { transform: translate(-50%, -100%); opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .private-navigation { animation: none; }
-}

@@ -93,7 +93,8 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
   function launch() {
     const browser = {
       runtime: {id: "extension", getURL: path => "safari-web-extension://test/" + path,
-        onMessage: {addListener: message => {calls = {...calls, message};}}},
+        onMessage: {addListener: message => {calls = {...calls, message};}},
+        onConnect: {addListener: connect => {calls = {...calls, connect};}}},
       action: {onClicked: {addListener: action => {calls = {...calls, action};}}},
       tabs: {
         async sendMessage(id, message) {
@@ -259,4 +260,41 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
   assert.equal(opened.at(-1), url);
   await dispatch({type: "ui.bookmarkDelete", source, id: bookmark.id}, workspace);
   assert.equal((await dispatch({type: "ui.bookmarks", source}, workspace)).items.length, 0);
+  function settingsPort(sender) {
+    let request;
+    let disconnected;
+    let closed = false;
+    const replies = [];
+    return {
+      name: "archive-settings", sender, replies,
+      onMessage: {addListener(handler) { request = handler; }},
+      onDisconnect: {addListener(handler) { disconnected = handler; }},
+      postMessage(response) { replies.push(response); },
+      disconnect() { closed = true; disconnected?.(); },
+      submit(name) { request?.({name}); },
+      get closed() { return closed; }
+    };
+  }
+  for (const untrusted of [page, frame, {...workspace, frameId: 2}]) {
+    const port = settingsPort(untrusted);
+    calls.connect(port);
+    assert.equal(port.closed, true);
+  }
+  const canceled = settingsPort(workspace);
+  calls.connect(canceled);
+  canceled.submit("Canceled name");
+  canceled.disconnect();
+  const settings = settingsPort(workspace);
+  calls.connect(settings);
+  settings.submit("New reading room");
+  settings.submit("Unexpected second request");
+  await new Promise(setImmediate);
+  assert.equal(canceled.replies.length, 0);
+  assert.equal(settings.replies.length, 1);
+  assert.equal(settings.replies[0].saved, true);
+  assert.equal((await dispatch({...checkName, name: "New reading room"}, frame)).matches, true);
+  assert.equal((await dispatch(checkName, frame)).matches, false);
+  assert.equal((await dispatch({...checkName, name: "Canceled name"}, frame)).matches, false);
+  assert.equal(JSON.stringify(await dispatch(readSettings, workspace)).includes("New reading room"), false);
+
 });
