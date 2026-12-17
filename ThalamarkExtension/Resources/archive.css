@@ -1,3 +1,7 @@
+#workspace.has-private-navigation {
+  padding-block-end: calc(64px + env(safe-area-inset-bottom, 0px));
+}
+
 .private-layer {
   --private-panel-height: calc(var(--thalamark-viewport-height, 100dvh) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 77px);
   position: fixed;

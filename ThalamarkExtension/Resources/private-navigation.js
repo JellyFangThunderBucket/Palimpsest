@@ -111,6 +111,7 @@ globalThis.PrivateNavigation = (() => {
       listeners.abort();
       observer.disconnect();
       layer.remove();
+      root.classList.remove("has-private-navigation");
       layer = undefined;
       buttons.clear();
     }
@@ -137,6 +138,7 @@ globalThis.PrivateNavigation = (() => {
       }
       layer.append(bar, cascade);
       root.append(layer);
+      root.classList.add("has-private-navigation");
       listeners = new AbortController();
       document.addEventListener("pointerdown", outside, {signal: listeners.signal});
       document.addEventListener("keydown", keyboard, {signal: listeners.signal});
