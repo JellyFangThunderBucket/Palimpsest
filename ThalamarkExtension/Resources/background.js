@@ -9,6 +9,9 @@
   const launchPrefix = "archive-launch:v1:";
   const P = PageTools;
   const panels = new Set(Object.keys(P.panels));
+  const pageRequests = new Set(["ui.data", "ui.site", "ui.create", "ui.page", "ui.bookmarks", "ui.bookmarkSave"]);
+  const mutations = new Set(["ui.site", "ui.create", "ui.note", "ui.delete", "ui.bookmarkSave",
+    "ui.bookmarkEdit", "ui.bookmarkDelete", "ui.rename", "ui.openArchive", "ui.consumeArchive"]);
   let pending = Promise.resolve();
 
   function pageKey(url) { return A.pagePrefix + url; }
@@ -34,7 +37,12 @@
   }
 
   function sendTab(id, message) {
-    return browser.tabs.sendMessage(id, message, {frameId: 0});
+    let timer;
+    const reply = Promise.resolve().then(() => browser.tabs.sendMessage(id, message, {frameId: 0}));
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("The source tab did not respond.")), 1800);
+    });
+    return Promise.race([reply, timeout]).finally(() => clearTimeout(timer));
   }
 
   async function siteContext(id, token) {
@@ -92,7 +100,7 @@
   async function resolveUI(message, sender, path) {
     if (path === workspaceURL && (sender.frameId === 0 || sender.frameId === undefined)) {
       const source = tabID(message.source);
-      return {top: true, source, site: await siteContext(source)};
+      return {top: true, source, site: pageRequests.has(message.type) ? await siteContext(source) : null};
     }
     if (path !== panelURL || sender.frameId === 0 || !validToken(message.token)) return null;
     // A frame's tab ID may be omitted. The active content script still verifies
@@ -146,8 +154,8 @@
         return {
           enabled: url ? stored[siteKey(url)] === true : false,
           url, resolved: ui.site?.resolved ?? {},
-          name: ui.top || ui.site.panel === "search"
-            ? archiveName(stored) : undefined,
+          archiveConfigured: (ui.top ? message.panel : ui.site.panel) === "settings"
+            ? validName(stored[nameKey]) : undefined,
           records: records.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
         };
       }
@@ -171,22 +179,25 @@
         sendTab(ui.source, {type: "ui.saved", token: message.token}).catch(() => {});
         return {record};
       }
-      case "ui.note":
-      case "ui.delete": {
+      case "ui.note": {
         const target = A.pageURL(message.url);
-        if (!target || !A.validID(message.id)) return;
-        if (message.type === "ui.note" && !A.validNote(message.note)) return;
+        if (!target || !A.validID(message.id) || !A.validNote(message.note)) return;
         const records = await recordsFor(target);
         const index = records.findIndex(record => record.id === message.id);
         if (index < 0) return error("This annotation no longer exists.");
-        const deleting = message.type === "ui.delete";
-        if (deleting) records.splice(index, 1);
-        else records[index] = {...records[index], note: message.note, updatedAt: new Date().toISOString()};
+        records[index] = {...records[index], note: message.note, updatedAt: new Date().toISOString()};
         await save(target, records);
-        if (deleting && ui.site?.url === target && ui.source !== null) {
-          // The storage event reconciles other tabs. Clear the interacting page before acknowledging.
-          await sendTab(ui.source, {type: "ui.deleted", url: target, id: message.id}).catch(() => {});
-        }
+        return {};
+      }
+      case "ui.delete": {
+        const target = A.pageURL(message.url);
+        if (!target || !A.validID(message.id)) return;
+        const records = await recordsFor(target);
+        const remaining = records.filter(record => record.id !== message.id);
+        if (remaining.length !== records.length) await save(target, remaining);
+        // A committed delete and an already-deleted record have the same result.
+        // Storage events update open pages; the source tab gets a best-effort notification.
+        if (ui.source !== null) sendTab(ui.source, {type: "ui.deleted", url: target, id: message.id}).catch(() => {});
         return {};
       }
       case "ui.bookmarks":
@@ -206,14 +217,20 @@
         if (ui.top || ui.site.panel !== message.panel || !P.pagePanels.has(message.panel)) return;
         await openWorkspace(message.panel, ui.source);
         return {};
-      case "ui.rename":
+      case "ui.rename": {
         if (!ui.top || !validName(message.name)) return error("Use an Archive name of 1–120 characters.");
+        const stored = await browser.storage.local.get(nameKey);
+        if (validName(stored[nameKey])) return {saved: false};
         await browser.storage.local.set({[nameKey]: message.name});
-        return {};
+        return {saved: true};
+      }
+      case "ui.checkArchiveName":
       case "ui.openArchive": {
         if (!ui.top && ui.site.panel !== "search") return;
         const stored = await browser.storage.local.get(nameKey);
-        if (message.name !== archiveName(stored)) return error("Enter the exact Archive name in Search.");
+        const matches = message.name === archiveName(stored);
+        if (message.type === "ui.checkArchiveName") return {matches};
+        if (!matches) return error("Enter the exact Archive name in Search.");
         if (!ui.top) await openArchiveTab();
         return {opened: !ui.top};
       }
@@ -226,10 +243,13 @@
         if (grants[key] > Date.now()) return {};
         return;
       }
-      case "ui.openSettings":
+      case "ui.openSettings": {
         if (ui.top || ui.site.panel !== "settings") return;
+        const stored = await browser.storage.local.get(nameKey);
+        if (validName(stored[nameKey])) return {};
         await openWorkspace("settings", ui.source);
         return {};
+      }
     }
   }
 
@@ -241,13 +261,48 @@
     }
     if (!message.type.startsWith("ui.")) return;
     const ui = await resolveUI(message, sender, sender.url.split(/[?#]/, 1)[0]);
-    return ui ? handleUI(message, ui) : undefined;
+    if (!ui) return;
+    if (!mutations.has(message.type)) return handleUI(message, ui);
+    // Serialize commits, while source-tab checks and ordinary reads proceed independently.
+    return enqueue(() => handleUI(message, ui));
   }
 
-  browser.runtime.onMessage.addListener((message, sender) => {
-    const response = pending.then(() => handle(message, sender));
+  function enqueue(action) {
+    const response = pending.then(action);
     pending = response.catch(() => {});
-    return response.then(result => result ?? error("This Thalamark control is unavailable."),
+    return response;
+  }
+
+  browser.runtime.onConnect.addListener(port => {
+    if (port.name !== "archive-settings") return;
+    const sender = port.sender;
+    const path = sender?.url?.split(/[?#]/, 1)[0];
+    if (sender?.id !== browser.runtime.id || path !== workspaceURL ||
+        (sender.frameId !== undefined && sender.frameId !== 0)) {
+      port.disconnect();
+      return;
+    }
+    let connected = true;
+    let submitted = false;
+    port.onDisconnect.addListener(() => { connected = false; });
+    port.onMessage.addListener(message => {
+      if (submitted || !connected) return;
+      submitted = true;
+      enqueue(async () => {
+        if (!connected) return;
+        if (!validName(message?.name)) return error("Use an Archive name of 1–120 characters.");
+        await browser.storage.local.set({[nameKey]: message.name});
+        return {saved: true};
+      }).then(reply => {
+        if (connected && reply) port.postMessage(reply);
+      }, () => {
+        if (connected) port.postMessage(error("The new name could not be saved."));
+      }).catch(() => {});
+    });
+  });
+
+  browser.runtime.onMessage.addListener((message, sender) => {
+    return handle(message, sender).then(result => result ?? error("This Thalamark control is unavailable."),
       () => error("Thalamark could not complete this action. Check website access or storage and try again."));
   });
 

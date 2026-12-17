@@ -2,6 +2,7 @@
 
 (() => {
   if (window !== window.top) return;
+  Solstice.apply(document.documentElement);
   const root = document.getElementById("workspace");
   const [route, value] = location.hash.slice(1).split("/");
   const source = Object.hasOwn(Activity.panels, route) && /^\d+$/.test(value ?? "") ? Number(value) : undefined;
@@ -45,11 +46,6 @@
     return archiveModules;
   }
 
-  function discovery(open) {
-    if (current !== "search" || !open) navigation.remove();
-    else navigation.show([["Open Archive", open], ["Dismiss", () => show("search")]]);
-  }
-
   function show(panel, notice) {
     const revision = ++viewRevision;
     dispose?.();
@@ -68,14 +64,16 @@
           show("search");
           return;
         }
-        dispose = ArchiveUI.mount(drawer, {navigation, onClose: message => show("search", message)});
+        dispose = ArchiveUI.mount(drawer, {
+          surface: root, navigation, onPrompt: visible => activity.show(visible ? "search" : null),
+          onClose: message => show("search", message)
+        });
       }, () => {
         if (revision === viewRevision) show("search", "The Archive could not be opened.");
       });
     } else if (panel) {
       dispose = ThalamarkUI.mount(drawer, panel, {
-        request, embedded: false, notice, openArchive: () => show("archive"),
-        onDiscovery: panel === "search" ? discovery : undefined
+        request, embedded: false, notice, openArchive: () => show("archive")
       });
     }
   }
@@ -90,10 +88,6 @@
     reopen.hidden = false;
     reopen.focus();
   }
-
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden" && current === "search" && navigation.visible) show("search");
-  });
 
   if (route === "open") {
     // The address is a one-time navigation receipt. Archive authentication is separate.

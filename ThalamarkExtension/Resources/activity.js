@@ -11,23 +11,32 @@ globalThis.Activity = (() => {
     info: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 11v6m0-10v.1"],
     settings: ["M10 3h4l.6 2.2 1.9 1.1 2.2-.6 2 3.4-1.6 1.6v2.2l1.6 1.6-2 3.4-2.2-.6-1.9 1.1L14 21h-4l-.6-2.2-1.9-1.1-2.2.6-2-3.4 1.6-1.6v-2.2L3.3 9.5l2-3.4 2.2.6 1.9-1.1z",
       "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"],
-    dismiss: ["m14 6-6 6 6 6"]
+    dismiss: ["m14 6-6 6 6 6"],
+    file: ["M6 3h9l4 4v14H6z", "M14 3v5h5"],
+    folder: ["M3 7h7l2 2h9v11H3z"],
+    import: ["M12 3v12m-4-4 4 4 4-4", "M4 15v5h16v-5"],
+    photo: ["M3 5h18v14H3z", "m4 17 6-6 4 4 3-3 4 5", "M16 8v.1"],
+    preview: ["M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
+    lock: ["M5 10h14v11H5z", "M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"],
+    close: ["m6 6 12 12M18 6 6 18"],
+    delete: ["M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"]
   };
 
   const css = `
     :host, .thalamark-shell {
-      color-scheme: light dark;
+      ${Solstice.declarations}
+      color-scheme: only light;
       font: 16px/1.4 system-ui, sans-serif;
-      color: CanvasText;
-      --thalamark-rule: color-mix(in srgb, CanvasText 16%, Canvas);
-      --thalamark-surface: color-mix(in srgb, CanvasText 4%, Canvas);
-      --thalamark-active: color-mix(in srgb, CanvasText 12%, Canvas);
+      color: var(--solstice-structure);
+      --thalamark-rule: color-mix(in srgb, var(--solstice-structure) 22%, var(--solstice-paper));
+      --thalamark-surface: var(--solstice-paper);
+      --thalamark-active: var(--solstice-active);
     }
     .thalamark-shell {
       display: flex;
       height: 100%;
       box-sizing: border-box;
-      background: Canvas;
+      background: var(--solstice-paper);
       border-inline-end: 1px solid var(--thalamark-rule);
     }
     .thalamark-shell[hidden], .thalamark-drawer[hidden] { display: none !important; }
@@ -83,8 +92,8 @@ globalThis.Activity = (() => {
       padding-inline: 0;
       overflow: hidden;
       overscroll-behavior: contain;
-      color: CanvasText;
-      background: Canvas;
+      color: var(--solstice-structure);
+      background: var(--solstice-paper);
       opacity: 0;
       pointer-events: none;
       transition: inline-size 190ms cubic-bezier(.2,.8,.2,1), opacity 140ms ease;
@@ -220,5 +229,5 @@ globalThis.Activity = (() => {
     update();
   }
 
-  return {panels, styles, create, fit};
+  return {panels, styles, create, fit, icon};
 })();
