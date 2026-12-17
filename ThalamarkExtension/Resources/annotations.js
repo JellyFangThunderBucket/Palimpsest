@@ -41,6 +41,18 @@ globalThis.AnnotationData = (() => {
 
   function validNote(value) { return typeof value === "string" && value.length <= noteLimit; }
 
+  function decodeBucket(bucket, url) {
+    if (bucket?.version !== version || !Array.isArray(bucket.records) ||
+        bucket.records.some(r => r?.version !== version || r.url !== url || !validID(r.id) ||
+          typeof r.title !== "string" || !validAnchor(r.anchor) || !validNote(r.note) ||
+          typeof r.createdAt !== "string" || typeof r.updatedAt !== "string")) {
+      throw new Error("Stored annotations could not be read.");
+    }
+    return bucket.records;
+  }
+
+  function anchors(records) { return records.map(({id, anchor}) => ({id, anchor})); }
+
   function matches(record, query) {
     const needle = query.trim().toLowerCase();
     return [record.url, record.title, record.anchor.exact, record.note]
@@ -48,7 +60,7 @@ globalThis.AnnotationData = (() => {
   }
 
   return {version, pagePrefix, sitePrefix, quoteLimit, noteLimit, contextLength,
-    pageURL, origin, validID, validAnchor, validNote, matches};
+    pageURL, origin, validID, validAnchor, validNote, decodeBucket, anchors, matches};
 })();
 
 if (typeof module !== "undefined") module.exports = globalThis.AnnotationData;

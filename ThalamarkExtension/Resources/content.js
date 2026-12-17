@@ -36,7 +36,7 @@
   activity.shell.style.pointerEvents = "auto";
   const overlays = document.createElement("div");
   shadow.append(overlays, activity.shell);
-  Activity.fit(host, true);
+  Activity.fit(host);
 
   function mount() {
     if (!host.isConnected) document.documentElement.append(host);
@@ -99,6 +99,7 @@
       const frame = document.createElement("iframe");
       frame.title = "Thalamark " + Activity.panels[panel];
       frame.referrerPolicy = "no-referrer";
+      if (panel === "share") frame.allow = "web-share; clipboard-write";
       frame.src = browser.runtime.getURL("panel.html") + "#" + panel + "/" + token + "/" + tabID;
       drawer.append(frame);
       drawerTimer = setTimeout(() => {
@@ -116,16 +117,16 @@
   }
 
   function rememberSelection() {
-    if (!enabled || url !== A.pageURL(location.href)) return;
+    if (url !== A.pageURL(location.href)) return;
     const currentSelection = document.getSelection();
     if (!currentSelection || currentSelection.isCollapsed) return;
     const anchor = getSelectionAnchor();
     selection = anchor ? {anchor, url, until: Date.now() + 30_000} : null;
   }
 
-  function readSelection() {
+  function readSelection(requireEnabled = true) {
     const sourceURL = A.pageURL(location.href);
-    if (!enabled || url !== sourceURL || !document.body) return;
+    if ((requireEnabled && !enabled) || url !== sourceURL || !document.body) return;
     const index = Anchors.makeIndex(document.body);
     let anchor = getSelectionAnchor(index);
     if (!anchor && selection?.url === sourceURL && selection.until >= Date.now()) {
@@ -249,8 +250,21 @@
     if (url !== A.pageURL(location.href)) refresh();
   }, 400);
   browser.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && (Object.hasOwn(changes, A.pagePrefix + url) ||
-        Object.hasOwn(changes, A.sitePrefix + A.origin(url)))) scheduleRefresh();
+    if (area !== "local" || url !== A.pageURL(location.href)) return;
+    const changed = changes[A.pagePrefix + url];
+    if (changed && enabled) {
+      // Apply the committed snapshot to the page immediately and retire older loads.
+      revision++;
+      try {
+        records = changed.newValue === undefined ? [] : A.anchors(A.decodeBucket(changed.newValue, url));
+        render();
+      } catch {
+        scheduleRefresh();
+      }
+    } else if (changed) {
+      scheduleRefresh();
+    }
+    if (Object.hasOwn(changes, A.sitePrefix + A.origin(url))) scheduleRefresh();
   });
   browser.runtime.onMessage.addListener((message, sender) => {
     if (sender.id !== browser.runtime.id || sender.tab) return;
@@ -262,7 +276,13 @@
       } else dismiss();
       return Promise.resolve({available: true});
     }
-    if (!["ui.context", "ui.selection", "ui.saved"].includes(message?.type) ||
+    if (message?.type === "ui.deleted" && enabled && message.url === url && A.validID(message.id)) {
+      revision++;
+      records = records.filter(record => record.id !== message.id);
+      render();
+      return Promise.resolve({});
+    }
+    if (!["ui.context", "ui.selection", "ui.saved", "ui.page"].includes(message?.type) ||
         (message.token !== undefined && message.token !== current?.token)) return;
     if (message.type === "ui.context") {
       // Context queries can originate from a paired frame or a trusted workspace.
@@ -271,9 +291,21 @@
         clearTimeout(drawerTimer);
       }
       if (enabled) render();
-      return Promise.resolve({url: A.pageURL(location.href), panel: current?.panel, resolved});
+      return Promise.resolve({url: A.pageURL(location.href), title: document.title, panel: current?.panel, resolved});
     }
     if (message.type === "ui.selection") return Promise.resolve(readSelection());
+    if (message.type === "ui.page") {
+      const sourceURL = A.pageURL(location.href);
+      const page = PageTools.metadata(document, sourceURL);
+      if (!page) return;
+      if (message.panel === "share") {
+        return Promise.resolve({...page, selection: readSelection(false)?.anchor.exact ?? ""});
+      }
+      if (message.panel === "reading" || message.panel === "info") {
+        return Promise.resolve(PageTools.summarize(document, sourceURL, message.panel === "reading"));
+      }
+      return;
+    }
     selection = null;
     document.getSelection()?.removeAllRanges();
     scheduleRefresh();

@@ -1,12 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Thalamark",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Thalamark annotations and a private, encrypted Archive in Safari.",
   "permissions": ["storage", "activeTab"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": {
-    "scripts": ["annotations.js", "background.js"],
+    "scripts": ["annotations.js", "page-tools.js", "background.js"],
     "persistent": false
   },
   "action": {
@@ -19,7 +19,7 @@
   "icons": {"48": "icons/icon-48.png", "128": "icons/icon-128.png", "256": "icons/icon-256.png"},
   "content_scripts": [{
     "matches": ["http://*/*", "https://*/*"],
-    "js": ["annotations.js", "anchors.js", "activity.js", "content.js"],
+    "js": ["annotations.js", "page-tools.js", "anchors.js", "activity.js", "content.js"],
     "css": ["highlight.css"],
     "run_at": "document_idle",
     "all_frames": false

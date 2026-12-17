@@ -10,7 +10,7 @@ globalThis.ArchiveUI = (() => {
     return clean && !clean.startsWith(".") ? clean : "Archive file";
   }
 
-  function mount(root) {
+  function mount(root, {navigation, onClose}) {
     const title = U.element("h1", "Archive");
     root.replaceChildren(title);
     if (window !== window.top || !globalThis.crypto?.subtle || !globalThis.indexedDB) {
@@ -29,6 +29,9 @@ globalThis.ArchiveUI = (() => {
     const objectURLs = new Map();
     let exists;
     let selected;
+    let section = "files";
+    let picking = false;
+    let navigable = true;
     let pending;
     let generation = 0;
     let timer;
@@ -41,7 +44,12 @@ globalThis.ArchiveUI = (() => {
       if (kind === "photo") picker.accept = "image/*,video/*";
       // Keep the input alive when iOS temporarily hides the tab for a system picker.
       picker.hidden = true;
+      picker.addEventListener("cancel", () => {
+        picking = false;
+        if (!vault.unlocked && !navigable) lock();
+      });
       picker.addEventListener("change", () => {
+        picking = false;
         const file = picker.files?.[0];
         picker.value = "";
         if (!file || disposed) return;
@@ -65,9 +73,13 @@ globalThis.ArchiveUI = (() => {
       if (!keepPicker) pending = undefined;
       clearTimeout(timer);
       clearPreview();
-      if (!disposed) {
+      navigation.remove();
+      navigable = false;
+      if (!disposed && keepPicker) {
         render();
         report.textContent = message;
+      } else if (!disposed) {
+        onClose(message);
       }
     }
 
@@ -89,18 +101,15 @@ globalThis.ArchiveUI = (() => {
       if (running || disposed) return;
       running = true;
       const start = generation;
+      const wasUnlocked = vault.unlocked;
       report.textContent = "";
       return Promise.resolve().then(() => task(start)).then(message => {
         if (!disposed && start === generation) report.textContent = message ?? "";
       }, error => {
         if (!disposed && start === generation) {
-          if (!vault.unlocked) {
-            clearTimeout(timer);
-            selected = undefined;
-            clearPreview();
-            render();
-          }
-          report.textContent = error?.message || "The Archive could not complete this action.";
+          const message = error?.message || "The Archive could not complete this action.";
+          if (!vault.unlocked && wasUnlocked) lock(message);
+          else report.textContent = message;
         }
       }).finally(() => { running = false; });
     }
@@ -154,6 +163,8 @@ globalThis.ArchiveUI = (() => {
             lock();
             return;
           }
+          navigable = true;
+          section = pending ? "import" : "files";
           resetTimer();
           render();
         });
@@ -172,6 +183,7 @@ globalThis.ArchiveUI = (() => {
         await vault.importFile(input.file, passphrase);
         if (start !== generation) return;
         pending = undefined;
+        section = "files";
         render();
         return input.kind === "transfer" ? "File migrated. The native original is available for verification." : "File imported.";
       });
@@ -255,22 +267,47 @@ globalThis.ArchiveUI = (() => {
       view.append(exportBox, deletion);
     }
 
+    function selectSection(value) {
+      if (!vault.unlocked) return;
+      section = value;
+      selected = undefined;
+      clearPreview();
+      render();
+    }
+
+    function choose(kind) {
+      if (running) return;
+      picking = true;
+      pickers.get(kind).click();
+    }
+
     function render() {
       if (!vault.unlocked) {
+        if (navigable) navigation.show([
+          ["Passphrase", () => view.querySelector("input[type=password]")?.focus()],
+          ["Close", () => lock("Archive closed.")]
+        ]);
         renderLocked();
         return;
       }
-      view.replaceChildren(U.button("Lock Archive", () => lock()));
+      navigation.show([
+        ["Files", () => selectSection("files")], ["Import", () => selectSection("import")],
+        ["Lock", () => lock()], ["Close", () => lock("Archive closed.")]
+      ], section === "files" ? "Files" : "Import");
+      view.replaceChildren();
+      if (section === "import") {
+        view.append(U.element("h2", "Import"), U.button("Import from Files", () => choose("file")),
+          U.button("Import from Photos", () => choose("photo")),
+          U.element("p", "25 MiB per file. Safari may supply a Photos representation that differs from the original asset."),
+          U.button("Import native transfer", () => choose("transfer")));
+        renderPending();
+        return;
+      }
       const item = vault.items.find(value => value.id === selected);
       if (item) {
         renderDetail(item);
         return;
       }
-      view.append(U.button("Import from Files", () => { if (!running) pickers.get("file").click(); }),
-        U.button("Import from Photos", () => { if (!running) pickers.get("photo").click(); }),
-        U.element("p", "25 MiB per file. Safari may supply a Photos representation that differs from the original asset."),
-        U.button("Import native transfer", () => { if (!running) pickers.get("transfer").click(); }));
-      renderPending();
       view.append(U.element("h2", "Files"));
       const files = U.element("ul");
       const items = vault.items;
@@ -290,7 +327,7 @@ globalThis.ArchiveUI = (() => {
       document.addEventListener(event, activity, {capture: true, passive: true, signal: listeners.signal});
     }
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "hidden") lock("Archive locked.", true);
+      if (document.visibilityState === "hidden") lock("Archive locked.", picking || !!pending);
     }, {signal: listeners.signal});
     window.addEventListener("pagehide", () => lock(), {signal: listeners.signal});
     act(async () => {
