@@ -1,6 +1,7 @@
 "use strict";
 
 (() => {
+  Solstice.apply(document.documentElement);
   const root = document.getElementById("panel");
   if (window === window.top) {
     root.textContent = "Open Thalamark from Safari’s extension menu.";

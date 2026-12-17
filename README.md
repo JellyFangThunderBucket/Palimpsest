@@ -1,6 +1,6 @@
 # Thalamark
 
-Thalamark adds local highlights and notes to webpages in Safari. The name joins the Greek *thalamos* (inner chamber) with *mark* (annotation or inscription). Its symbol pairs an open margin with a single inscription stroke. The iOS icon has monochrome light and dark appearances, and Safari adapts the grayscale toolbar mark to its appearance.
+Thalamark adds local highlights and notes to webpages in Safari. The name joins the Greek *thalamos* (inner chamber) with *mark* (annotation or inscription). Its symbol pairs an open margin with a single inscription stroke. The app and extension use the fixed Solstice palette. The original mark uses the same palette on the iOS icon and in Safari.
 
 ## Before upgrading
 
@@ -26,7 +26,9 @@ Deleting an annotation updates the current page highlight and open results once 
 
 ## Open the Archive in Safari
 
-Open **Search** and type the exact configured Archive name, including capitalization. The default is **Private Archive** until you save a custom name. The one-time name setup in **Settings** disappears after saving. Select the protected Search result or press Enter to reach the passphrase prompt in a Thalamark-owned Safari tab. Submit the passphrase with Return or **Unlock**. The bottom activity bar appears only after authentication succeeds. Lock or Close removes the bar. To reopen the Archive after locking or reloading, use Search again.
+Open **Search** and type the exact configured Archive name, including capitalization. The default is **Private Archive** until you save a custom name. The one-time name setup in **Settings** disappears after saving. Select the protected Search result or press Enter to reach the passphrase prompt in a Thalamark-owned Safari tab. Submit the passphrase with Return or **Unlock**. After authentication succeeds, the vertical drawer closes and the bottom activity bar opens. **Files**, **Import**, and **Settings** open upward from the bar. Nested menus sit side by side when space permits and step back one panel at a time on narrow screens. Lock or Close removes the bar. To reopen the Archive after locking or reloading, use Search again.
+
+Change the name from **Settings → Discovery name** in the unlocked Archive. The new exact name takes effect upon saving. The one-time setup in regular Settings stays hidden.
 
 Search runs in the extension origin. Discovery is a navigation preference. The passphrase authenticates access to the encrypted catalog and files. Typed queries stay within the extension, and the ordinary annotation index contains only annotation URLs, titles, quotes, and notes.
 

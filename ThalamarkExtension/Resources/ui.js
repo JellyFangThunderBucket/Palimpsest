@@ -10,9 +10,10 @@ globalThis.ThalamarkUI = (() => {
     return node;
   }
 
-  function button(label, action) {
+  function button(label, action, variant) {
     const node = element("button", label);
     node.type = "button";
+    if (variant) node.classList.add(variant);
     node.addEventListener("click", event => { if (event.isTrusted) action(event, node); });
     return node;
   }
@@ -118,7 +119,7 @@ globalThis.ThalamarkUI = (() => {
             await openProtected(value);
           } else {
             const protectedFile = button(value + " · Protected file", () => openProtected(value));
-            protectedFile.className = "private-entry";
+            protectedFile.className = "private-entry primary";
             archiveMatch.append(protectedFile);
             archiveMatch.hidden = false;
           }
@@ -189,7 +190,7 @@ globalThis.ThalamarkUI = (() => {
         })));
         const confirm = element("details");
         const feedback = status();
-        const remove = button("Confirm deletion", (_, control) => confirmDelete(record, control, feedback));
+        const remove = button("Confirm deletion", (_, control) => confirmDelete(record, control, feedback), "important");
         remove.disabled = deletions.has(record.id);
         confirm.append(element("summary", "Delete annotation"), remove, feedback,
           button("Cancel", () => { confirm.open = false; }));
@@ -268,8 +269,8 @@ globalThis.ThalamarkUI = (() => {
           return "Highlight saved.";
         });
       }
-      captureControls.append(button("Highlight selection", () => create("")),
-        label("New note", note), button("Save highlight and note", () => create(note.value)));
+      captureControls.append(button("Highlight selection", () => create(""), "primary"),
+        label("New note", note), button("Save highlight and note", () => create(note.value), "primary"));
       controls.append(captureControls);
       scope = element("select");
       for (const [value, text] of [["page", "Page annotations"], ["all", "All annotations"]]) {

@@ -2,6 +2,7 @@
 
 (() => {
   if (window !== window.top) return;
+  Solstice.apply(document.documentElement);
   const root = document.getElementById("workspace");
   const [route, value] = location.hash.slice(1).split("/");
   const source = Object.hasOwn(Activity.panels, route) && /^\d+$/.test(value ?? "") ? Number(value) : undefined;
@@ -63,7 +64,10 @@
           show("search");
           return;
         }
-        dispose = ArchiveUI.mount(drawer, {navigation, onClose: message => show("search", message)});
+        dispose = ArchiveUI.mount(drawer, {
+          surface: root, navigation, onPrompt: visible => activity.show(visible ? "search" : null),
+          onClose: message => show("search", message)
+        });
       }, () => {
         if (revision === viewRevision) show("search", "The Archive could not be opened.");
       });

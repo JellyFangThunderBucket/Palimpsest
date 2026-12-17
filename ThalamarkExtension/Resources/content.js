@@ -152,7 +152,7 @@
         if (!rect.width || !rect.height || rect.bottom < 0 || rect.top > innerHeight ||
             rect.right < 0 || rect.left > innerWidth) continue;
         const mark = document.createElement("span");
-        Object.assign(mark.style, {position: "fixed", pointerEvents: "none", background: "rgba(255,223,55,.33)",
+        Object.assign(mark.style, {position: "fixed", pointerEvents: "none", background: Solstice.tokens.active, opacity: "0.58",
           left: rect.left + "px", top: rect.top + "px", width: rect.width + "px", height: rect.height + "px"});
         overlays.append(mark);
       }

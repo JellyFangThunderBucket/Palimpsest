@@ -3,6 +3,7 @@
 globalThis.ArchiveUI = (() => {
   const U = ThalamarkUI;
   const C = VaultCrypto;
+  const row = PrivateNavigation.row;
   const images = new Set(["image/jpeg", "image/png", "image/gif", "image/webp", "image/avif", "image/heic", "image/heif"]);
 
   function filename(name) {
@@ -10,7 +11,7 @@ globalThis.ArchiveUI = (() => {
     return clean && !clean.startsWith(".") ? clean : "Archive file";
   }
 
-  function mount(root, {navigation, onClose}) {
+  function mount(root, {surface, navigation, onPrompt, onClose}) {
     const title = U.element("h1", "Archive");
     root.replaceChildren(title);
     if (window !== window.top || !globalThis.crypto?.subtle || !globalThis.indexedDB) {
@@ -24,25 +25,25 @@ globalThis.ArchiveUI = (() => {
     const vault = new ArchiveVault.Vault(new VaultDatabase.Database());
     const report = U.status();
     const view = U.element("div");
+    const pickerHost = U.element("div");
+    pickerHost.hidden = true;
+    surface.append(pickerHost);
     root.append(report, view);
     const listeners = new AbortController();
-    const objectURLs = new Map();
+    const pickers = new Map();
     let exists;
-    let selected;
-    let section = "files";
     let picking = false;
     let pending;
     let generation = 0;
     let timer;
     let running = false;
     let disposed = false;
+    let cancelRename;
 
-    const pickers = new Map();
     for (const kind of ["file", "photo", "transfer"]) {
       const picker = U.input("file");
       if (kind === "photo") picker.accept = "image/*,video/*";
-      // Keep the input alive when iOS temporarily hides the tab for a system picker.
-      picker.hidden = true;
+      // A Safari system picker may temporarily hide the tab and lock the Archive.
       picker.addEventListener("cancel", () => {
         picking = false;
         if (!vault.unlocked) lock();
@@ -53,28 +54,26 @@ globalThis.ArchiveUI = (() => {
         picker.value = "";
         if (!file || disposed) return;
         pending = {file, kind, until: Date.now() + 120_000};
-        if (vault.unlocked && kind !== "transfer") importPending();
-        else render();
+        if (vault.unlocked) {
+          if (kind === "transfer") showImport();
+          else importPending(undefined, showImport());
+        } else {
+          renderLocked();
+        }
       });
       pickers.set(kind, picker);
-      root.append(picker);
-    }
-
-    function clearPreview() {
-      for (const url of objectURLs.values()) URL.revokeObjectURL(url);
-      objectURLs.clear();
+      pickerHost.append(picker);
     }
 
     function lock(message = "Archive locked.", keepPicker = false) {
       generation++;
       vault.lock();
-      selected = undefined;
+      cancelRename?.();
       if (!keepPicker) pending = undefined;
       clearTimeout(timer);
-      clearPreview();
       navigation.remove();
       if (!disposed && keepPicker) {
-        render();
+        renderLocked();
         report.textContent = message;
       } else if (!disposed) {
         onClose(message);
@@ -83,11 +82,8 @@ globalThis.ArchiveUI = (() => {
 
     function activity(event) {
       if (!event.isTrusted || !vault.unlocked) return;
-      if (!vault.touch()) {
-        lock();
-        return;
-      }
-      resetTimer();
+      if (!vault.touch()) lock();
+      else resetTimer();
     }
 
     function resetTimer() {
@@ -95,19 +91,19 @@ globalThis.ArchiveUI = (() => {
       timer = setTimeout(() => lock("Archive locked after inactivity."), ArchiveVault.timeout);
     }
 
-    function act(task) {
+    function act(task, notes = report) {
       if (running || disposed) return;
       running = true;
       const start = generation;
       const wasUnlocked = vault.unlocked;
-      report.textContent = "";
+      notes.textContent = "";
       return Promise.resolve().then(() => task(start)).then(message => {
-        if (!disposed && start === generation) report.textContent = message ?? "";
+        if (!disposed && start === generation) notes.textContent = message ?? "";
       }, error => {
         if (!disposed && start === generation) {
           const message = error?.message || "The Archive could not complete this action.";
           if (!vault.unlocked && wasUnlocked) lock(message);
-          else report.textContent = message;
+          else notes.textContent = message;
         }
       }).finally(() => { running = false; });
     }
@@ -134,6 +130,9 @@ globalThis.ArchiveUI = (() => {
     }
 
     function renderLocked() {
+      navigation.remove();
+      onPrompt(true);
+      if (!view.isConnected) root.replaceChildren(title, report, view);
       view.replaceChildren();
       if (exists === undefined) return;
       const pass = password(exists ? "current-password" : "new-password");
@@ -141,10 +140,8 @@ globalThis.ArchiveUI = (() => {
       const fields = [U.label("Passphrase", pass)];
       if (confirm) fields.push(U.label("Confirm passphrase", confirm));
       view.append(U.element("p", exists ? "Archive locked." :
-        "Choose a strong, unique passphrase of at least 16 characters. Keep it safe. A forgotten passphrase cannot be reset."));
-      if (pending && pending.until >= Date.now()) {
-        view.append(U.element("p", "Unlock to finish the file import."));
-      }
+        "Choose a strong, unique passphrase of at least 16 characters. A forgotten passphrase cannot be reset."));
+      if (pending && pending.until >= Date.now()) view.append(U.element("p", "Unlock to finish the file import."));
       view.append(form(exists ? "Unlock" : "Create Archive", fields, () => {
         const phrase = pass.value;
         const repeated = confirm?.value;
@@ -161,115 +158,120 @@ globalThis.ArchiveUI = (() => {
             lock();
             return;
           }
-          section = pending ? "import" : "files";
           resetTimer();
-          render();
+          view.replaceChildren();
+          root.replaceChildren();
+          onPrompt(false);
+          navigation.show([
+            {name: "Files", icon: "folder", menu: true, action: () => showFiles()},
+            {name: "Import", icon: "import", menu: true, action: () => showImport()},
+            {name: "Settings", icon: "settings", menu: true, action: () => showSettings()},
+            {name: "Lock", icon: "lock", action: () => lock()},
+            {name: "Close", icon: "close", action: () => lock("Archive closed.")}
+          ]);
+          if (pending) showImport();
+          else showFiles();
         });
       }));
     }
 
-    function importPending(passphrase) {
-      const input = pending;
-      if (!input || input.until < Date.now()) {
-        pending = undefined;
-        render();
-        report.textContent = "Choose the file again.";
-        return;
+    function showFiles(message) {
+      const list = U.element("div");
+      const items = vault.items;
+      if (message) {
+        const status = U.status();
+        status.textContent = message;
+        list.append(status);
       }
-      act(async start => {
-        await vault.importFile(input.file, passphrase);
-        if (start !== generation) return;
-        pending = undefined;
-        section = "files";
-        render();
-        return input.kind === "transfer" ? "File migrated. The native original is available for verification." : "File imported.";
-      });
-    }
-
-    function renderPending() {
-      if (!pending || pending.until < Date.now()) {
-        pending = undefined;
-        return;
+      if (!items.length) list.append(U.element("p", "No files imported."));
+      for (const item of items) {
+        list.append(row(item.name, "file", (_, control) => fileActions(item, control), {submenu: true}));
       }
-      if (pending.kind === "transfer") {
-        const pass = password("off");
-        view.append(form("Import encrypted transfer", [U.label("Native transfer passphrase", pass)], () => {
-          const phrase = pass.value;
-          pass.value = "";
-          importPending(phrase);
-        }));
-      } else view.append(U.button("Finish import", () => importPending()));
-      view.append(U.button("Cancel import", () => { pending = undefined; render(); }));
+      navigation.open("Files", "Files", list);
     }
 
-    function objectURL(slot, bytes, mime) {
-      const previous = objectURLs.get(slot);
-      if (previous) URL.revokeObjectURL(previous);
-      const url = URL.createObjectURL(new Blob([bytes], {type: mime}));
-      objectURLs.set(slot, url);
-      return url;
-    }
-
-    function renderDetail(item) {
-      const detail = U.element("div");
-      view.append(U.button("Back to Files", () => {
-        selected = undefined;
-        clearPreview();
-        render();
-      }), U.element("h2", item.name), U.element("p", new Intl.NumberFormat().format(item.size) + " bytes"), detail);
+    function fileActions(item, trigger) {
+      const menu = U.element("div");
+      menu.append(U.element("p", new Intl.NumberFormat().format(item.size) + " bytes"));
       if (images.has(item.mime) || item.mime.startsWith("text/")) {
-        view.append(U.button("Preview", () => act(async start => {
-          detail.replaceChildren();
-          const bytes = await vault.read(item.id);
-          if (generation !== start || !detail.isConnected) return;
-          if (images.has(item.mime)) {
-            const image = U.element("img");
-            image.className = "file-preview";
-            image.alt = "Archived image";
-            image.src = objectURL("preview", bytes, item.mime);
-            detail.replaceChildren(image);
-          } else {
-            const end = Math.min(bytes.length, 128 * 1024);
-            const preview = U.element("pre", new TextDecoder().decode(bytes.subarray(0, end)));
-            preview.className = "file-preview";
-            detail.replaceChildren(preview);
-            if (end < bytes.length) detail.append(U.element("p", "Preview truncated."));
-          }
-        })));
+        menu.append(row("Preview", "preview", (_, control) => showPreview(item, control), {submenu: true}));
       }
-      const exportBox = U.element("details");
-      const download = U.element("div");
-      exportBox.append(U.element("summary", "Export file"),
-        U.element("p", "Export creates an unencrypted copy. Choose a destination you trust."),
-        U.button("Prepare download", () => act(async start => {
-          download.replaceChildren();
-          const bytes = await vault.read(item.id);
-          if (generation !== start || !download.isConnected) return;
-          const link = U.element("a", "Download file");
-          link.className = "download";
-          link.download = filename(item.name);
-          link.href = objectURL("export", bytes, "application/octet-stream");
-          download.append(link);
-        })), download);
-      const deletion = U.element("details");
-      deletion.append(U.element("summary", "Delete file"),
-        U.button("Confirm deletion", () => act(async start => {
-          await vault.delete(item.id);
-          if (start !== generation) return;
-          selected = undefined;
-          clearPreview();
-          render();
-          return "File deleted.";
-        })));
-      view.append(exportBox, deletion);
+      menu.append(row("Export file", "share", (_, control) => showExport(item, control), {submenu: true}),
+        U.element("hr"), row("Delete file", "delete", (_, control) => showDelete(item, control),
+          {submenu: true, important: true}));
+      navigation.push(item.name, menu, {trigger});
     }
 
-    function selectSection(value) {
-      if (!vault.unlocked) return;
-      section = value;
-      selected = undefined;
-      clearPreview();
-      render();
+    function showPreview(item, trigger) {
+      const panel = U.element("div");
+      const notes = U.status();
+      let imageURL;
+      panel.append(notes);
+      navigation.push("Preview", panel, {wide: true, trigger, cleanup: () => {
+        if (imageURL) URL.revokeObjectURL(imageURL);
+      }});
+      act(async start => {
+        const bytes = await vault.read(item.id);
+        if (generation !== start || !panel.isConnected) return;
+        if (images.has(item.mime)) {
+          const image = U.element("img");
+          image.className = "file-preview";
+          image.alt = item.name;
+          imageURL = URL.createObjectURL(new Blob([bytes], {type: item.mime}));
+          image.src = imageURL;
+          panel.append(image);
+        } else {
+          const end = Math.min(bytes.length, 128 * 1024);
+          const preview = U.element("pre", new TextDecoder().decode(bytes.subarray(0, end)));
+          preview.className = "file-preview";
+          panel.append(preview);
+          if (end < bytes.length) panel.append(U.element("p", "Preview truncated."));
+        }
+      }, notes);
+    }
+
+    function warning(message) {
+      const text = U.element("p", message);
+      text.className = "warning";
+      return text;
+    }
+
+    function showExport(item, trigger) {
+      const panel = U.element("div");
+      const notes = U.status();
+      const download = U.element("div");
+      let downloadURL;
+      function revoke() {
+        if (downloadURL) URL.revokeObjectURL(downloadURL);
+        downloadURL = undefined;
+      }
+      const prepare = U.button("Prepare download", () => act(async start => {
+        revoke();
+        download.replaceChildren();
+        const bytes = await vault.read(item.id);
+        if (generation !== start || !download.isConnected) return;
+        const link = U.element("a", "Download file");
+        link.className = "download";
+        link.download = filename(item.name);
+        downloadURL = URL.createObjectURL(new Blob([bytes], {type: "application/octet-stream"}));
+        link.href = downloadURL;
+        download.append(link);
+      }, notes));
+      prepare.className = "primary";
+      panel.append(warning("Export creates an unencrypted copy. Choose a destination you trust."), prepare, notes, download);
+      navigation.push("Export file", panel, {wide: true, trigger, cleanup: revoke});
+    }
+
+    function showDelete(item, trigger) {
+      const panel = U.element("div");
+      const notes = U.status();
+      const confirm = U.button("Confirm deletion", () => act(async start => {
+        await vault.delete(item.id);
+        if (start === generation) showFiles("File deleted.");
+      }, notes));
+      confirm.className = "important";
+      panel.append(warning("Delete " + item.name + "?"), confirm, U.button("Cancel", () => navigation.back()), notes);
+      navigation.push("Delete file", panel, {wide: true, trigger});
     }
 
     function choose(kind) {
@@ -278,43 +280,95 @@ globalThis.ArchiveUI = (() => {
       pickers.get(kind).click();
     }
 
-    function render() {
-      if (!vault.unlocked) {
-        navigation.remove();
-        renderLocked();
+    function showImport() {
+      const menu = U.element("div");
+      const notes = U.status();
+      menu.append(row("Import from Files", "file", () => choose("file")),
+        row("Import from Photos", "photo", () => choose("photo")), U.element("hr"),
+        row("Import native transfer", "import", () => choose("transfer")),
+        U.element("p", "25 MiB per file. Safari may supply a different representation of a Photos asset."),
+        notes);
+      navigation.open("Import", "Import", menu);
+      if (pending?.until < Date.now()) pending = undefined;
+      if (pending) {
+        const transfer = U.element("div");
+        const status = U.status();
+        if (pending.kind === "transfer") {
+          const pass = password("off");
+          transfer.append(form("Import encrypted transfer", [U.label("Native transfer passphrase", pass)], () => {
+            const phrase = pass.value;
+            pass.value = "";
+            importPending(phrase, status);
+          }));
+        } else transfer.append(U.button("Finish import", () => importPending(undefined, status)));
+        transfer.append(U.button("Cancel import", () => { pending = undefined; navigation.back(); }), status);
+        navigation.push("Finish import", transfer, {wide: true});
+      }
+      return notes;
+    }
+
+    function importPending(passphrase, notes) {
+      const input = pending;
+      if (!input || input.until < Date.now()) {
+        pending = undefined;
+        showImport().textContent = "Choose the file again.";
         return;
       }
-      navigation.show([
-        ["Files", () => selectSection("files")], ["Import", () => selectSection("import")],
-        ["Lock", () => lock()], ["Close", () => lock("Archive closed.")]
-      ], section === "files" ? "Files" : "Import");
-      view.replaceChildren();
-      if (section === "import") {
-        view.append(U.element("h2", "Import"), U.button("Import from Files", () => choose("file")),
-          U.button("Import from Photos", () => choose("photo")),
-          U.element("p", "25 MiB per file. Safari may supply a Photos representation that differs from the original asset."),
-          U.button("Import native transfer", () => choose("transfer")));
-        renderPending();
-        return;
-      }
-      const item = vault.items.find(value => value.id === selected);
-      if (item) {
-        renderDetail(item);
-        return;
-      }
-      view.append(U.element("h2", "Files"));
-      const files = U.element("ul");
-      const items = vault.items;
-      if (!items.length) files.append(U.element("li", "No files imported."));
-      for (const entry of items) {
-        const item = U.element("li");
-        item.append(U.button(entry.name, () => {
-          selected = entry.id;
-          render();
-        }));
-        files.append(item);
-      }
-      view.append(files);
+      act(async start => {
+        await vault.importFile(input.file, passphrase);
+        if (start !== generation) return;
+        pending = undefined;
+        showFiles(input.kind === "transfer" ? "File migrated." : "File imported.");
+      }, notes);
+    }
+
+    function saveDiscoveryName(name) {
+      if (!vault.touch()) return Promise.reject(new Error("The Archive locked. Unlock it and try again."));
+      resetTimer();
+      // This port is opened only by the authenticated settings form. It carries no key or passphrase.
+      return new Promise((resolve, reject) => {
+        const port = browser.runtime.connect({name: "archive-settings"});
+        let settled = false;
+        const finish = (error, disconnected = false) => {
+          if (settled) return;
+          settled = true;
+          cancelRename = undefined;
+          clearTimeout(deadline);
+          if (!disconnected) port.disconnect();
+          if (error) reject(new Error(error));
+          else resolve();
+        };
+        const deadline = setTimeout(() => finish("The new name could not be saved."), 5000);
+        cancelRename = () => finish("The Archive is locked.");
+        port.onDisconnect.addListener(() => finish("The Archive settings connection closed.", true));
+        port.onMessage.addListener(reply => finish(reply?.saved ? undefined : reply?.error || "The new name could not be saved."));
+        try {
+          port.postMessage({name});
+        } catch {
+          finish("The new name could not be saved.");
+        }
+      });
+    }
+
+    function showSettings() {
+      const menu = U.element("div");
+      menu.append(row("Discovery name", "search", (_, trigger) => {
+        const panel = U.element("div");
+        const notes = U.status();
+        const name = U.input("text", 120);
+        name.required = true;
+        name.autocomplete = "off";
+        name.autocapitalize = "none";
+        name.spellcheck = false;
+        name.enterKeyHint = "done";
+        panel.append(form("Save name", [U.label("New discovery name", name)], () => act(async () => {
+          await saveDiscoveryName(name.value.trim());
+          name.value = "";
+          return "Discovery name updated.";
+        }, notes)), notes);
+        navigation.push("Discovery name", panel, {wide: true, trigger});
+      }, {submenu: true}));
+      navigation.open("Settings", "Archive settings", menu);
     }
 
     for (const event of ["pointerdown", "keydown", "scroll"]) {
@@ -326,12 +380,13 @@ globalThis.ArchiveUI = (() => {
     window.addEventListener("pagehide", () => lock(), {signal: listeners.signal});
     act(async () => {
       exists = await vault.exists();
-      if (!disposed) render();
+      if (!disposed) renderLocked();
     });
     return () => {
       disposed = true;
       listeners.abort();
       lock();
+      pickerHost.remove();
       root.replaceChildren();
     };
   }

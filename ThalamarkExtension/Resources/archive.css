@@ -1,0 +1,162 @@
+.private-layer {
+  --private-panel-height: calc(var(--thalamark-viewport-height, 100dvh) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 77px);
+  position: fixed;
+  z-index: 2;
+  box-sizing: border-box;
+  top: calc(var(--thalamark-viewport-top, 0px) + env(safe-area-inset-top, 0px) + 8px);
+  left: calc(var(--thalamark-viewport-left, 0px) + env(safe-area-inset-left, 0px) + 8px);
+  width: calc(var(--thalamark-viewport-width, 100vw) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 16px);
+  height: calc(var(--thalamark-viewport-height, 100dvh) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 16px);
+  pointer-events: none;
+}
+
+.private-navigation {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--solstice-paper);
+  color: var(--solstice-structure);
+  overflow-x: auto;
+  scrollbar-width: none;
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--solstice-structure) 15%, transparent);
+  pointer-events: auto;
+  animation: thalamark-rise 210ms cubic-bezier(.2,.75,.25,1) both;
+}
+.private-navigation button {
+  flex: 1 1 auto;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  width: auto;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 clamp(5px, 1vw, 13px);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.private-navigation svg, .private-row svg, .private-back svg {
+  flex: 0 0 17px;
+  width: 17px;
+  height: 17px;
+}
+.private-navigation button[aria-expanded="true"], .private-navigation button:active,
+.private-row[aria-expanded="true"], .private-row:active {
+  background: var(--solstice-active);
+}
+.private-navigation button:nth-last-child(2) {
+  border-inline-start: 1px solid var(--rule);
+}
+
+.private-cascade {
+  position: absolute;
+  bottom: 61px;
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  max-height: calc(100% - 61px);
+  pointer-events: none;
+}
+.private-panel {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: 238px;
+  max-height: var(--private-panel-height);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 9px;
+  border: 1px solid var(--rule);
+  border-top: 2px solid var(--solstice-structure);
+  border-radius: 9px;
+  background: var(--solstice-paper);
+  color: var(--solstice-structure);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--solstice-structure) 16%, transparent);
+  pointer-events: auto;
+  overflow-wrap: anywhere;
+  animation: private-panel-rise 150ms ease-out both;
+}
+.private-panel header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 5px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--rule);
+}
+.private-panel header h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.private-panel .private-back {
+  flex: 0 0 44px;
+  margin: 0;
+  border: 0;
+}
+.private-panel .private-back svg { vertical-align: middle; }
+.private-panel p { font-size: 14px; }
+.private-panel label { display: block; }
+.private-panel hr {
+  margin: 5px 3px;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+.private-panel .warning {
+  border-inline-start: 3px solid var(--solstice-structure);
+  background: var(--solstice-primary);
+}
+.private-row {
+  display: grid;
+  grid-template-columns: 17px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  min-height: 34px;
+  margin: 1px 0;
+  padding: 6px;
+  border: 0;
+  border-radius: 5px;
+  text-align: left;
+  font-size: 14px;
+}
+.private-row > span { overflow-wrap: anywhere; }
+.private-arrow { font-size: 20px; line-height: .8; }
+.private-row.private-important, .private-panel button.important { background: var(--solstice-important); }
+.private-panel .file-preview { margin-block: 6px; }
+.private-panel .download { text-align: center; }
+
+@media (hover: hover) {
+  .private-navigation button:hover, .private-row:hover { background: var(--solstice-active); }
+  .private-row.private-important:hover { background: var(--solstice-important); }
+}
+@media (pointer: coarse) {
+  .private-row { min-height: 44px; }
+}
+@media (max-width: 360px) {
+  .private-navigation button { gap: 3px; font-size: 13px; padding-inline: 4px; }
+  .private-navigation svg { width: 14px; height: 14px; flex-basis: 14px; }
+}
+@keyframes thalamark-rise {
+  from { transform: translate(-50%, 12px); opacity: 0; }
+  to { transform: translate(-50%, 0); opacity: 1; }
+}
+@keyframes private-panel-rise {
+  from { transform: translateY(6px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .private-navigation, .private-panel { animation: none; }
+}
