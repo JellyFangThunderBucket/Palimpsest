@@ -7,7 +7,8 @@
   const nameKey = "archive-discovery:v1";
   const defaultName = "Private Archive";
   const launchPrefix = "archive-launch:v1:";
-  const panels = new Set(["annotations", "search", "settings"]);
+  const P = PageTools;
+  const panels = new Set(Object.keys(P.panels));
   let pending = Promise.resolve();
 
   function pageKey(url) { return A.pagePrefix + url; }
@@ -22,20 +23,10 @@
     return (await browser.storage.local.get(key))[key] === true;
   }
 
-  function decode(bucket, url) {
-    if (bucket?.version !== A.version || !Array.isArray(bucket.records) ||
-        bucket.records.some(r => r?.version !== A.version || r.url !== url || !A.validID(r.id) ||
-          typeof r.title !== "string" || !A.validAnchor(r.anchor) || !A.validNote(r.note) ||
-          typeof r.createdAt !== "string" || typeof r.updatedAt !== "string")) {
-      throw new Error("Stored annotations could not be read.");
-    }
-    return bucket.records;
-  }
-
   async function recordsFor(url) {
     const key = pageKey(url);
     const items = await browser.storage.local.get(key);
-    return Object.hasOwn(items, key) ? decode(items[key], url) : [];
+    return Object.hasOwn(items, key) ? A.decodeBucket(items[key], url) : [];
   }
 
   async function save(url, records) {
@@ -51,7 +42,8 @@
     try {
       const info = await sendTab(id, {type: "ui.context", token});
       const url = A.pageURL(info?.url);
-      return url && (!token || panels.has(info.panel)) ? {...info, url} : null;
+      const title = typeof info?.title === "string" ? info.title.slice(0, P.titleLimit) : "";
+      return url && (!token || panels.has(info.panel)) ? {...info, url, title: title || new URL(url).hostname} : null;
     } catch {
       return null;
     }
@@ -94,7 +86,7 @@
     if (message.type !== "page.load") return;
     const isEnabled = await enabled(url);
     const records = isEnabled ? await recordsFor(url) : [];
-    return {enabled: isEnabled, records: records.map(({id, anchor}) => ({id, anchor}))};
+    return {enabled: isEnabled, records: A.anchors(records)};
   }
 
   async function resolveUI(message, sender, path) {
@@ -110,6 +102,39 @@
     return site ? {top: false, source, site} : null;
   }
 
+  async function bookmarks(message, ui) {
+    if (!ui.top && ui.site.panel !== "bookmarks") return;
+    const key = P.bookmarkKey;
+    const items = P.bookmarkList((await browser.storage.local.get(key))[key]);
+    if (message.type === "ui.bookmarks") {
+      return {items, current: ui.site?.url ? {url: ui.site.url, title: ui.site.title} : null};
+    }
+    if (message.type === "ui.bookmarkSave") {
+      const url = ui.site?.url;
+      const fields = P.bookmarkFields(message);
+      if (!url || !fields) return error("Open an HTTP or HTTPS page to save a bookmark.");
+      if (items.some(item => item.url === url)) return error("This page is already bookmarked.");
+      items.unshift({id: crypto.randomUUID(), url, title: fields.title || ui.site.title, folder: fields.folder,
+        createdAt: new Date().toISOString()});
+    } else {
+      if (!A.validID(message.id)) return;
+      const index = items.findIndex(item => item.id === message.id);
+      if (index < 0) return error("This bookmark no longer exists.");
+      if (message.type === "ui.bookmarkOpen") {
+        await browser.tabs.create({url: A.pageURL(items[index].url)});
+        return {};
+      }
+      if (message.type === "ui.bookmarkDelete") items.splice(index, 1);
+      else {
+        const fields = P.bookmarkFields(message);
+        if (!fields?.title) return error("Enter a bookmark title.");
+        items[index] = {...items[index], ...fields};
+      }
+    }
+    await browser.storage.local.set({[key]: {version: 1, items}});
+    return {items};
+  }
+
   async function handleUI(message, ui) {
     const url = ui.site?.url;
     switch (message.type) {
@@ -117,7 +142,7 @@
         const stored = await browser.storage.local.get(null);
         const records = Object.entries(stored)
           .filter(([key]) => key.startsWith(A.pagePrefix))
-          .flatMap(([key, bucket]) => decode(bucket, key.slice(A.pagePrefix.length)));
+          .flatMap(([key, bucket]) => A.decodeBucket(bucket, key.slice(A.pagePrefix.length)));
         return {
           enabled: url ? stored[siteKey(url)] === true : false,
           url, resolved: ui.site?.resolved ?? {},
@@ -154,11 +179,33 @@
         const records = await recordsFor(target);
         const index = records.findIndex(record => record.id === message.id);
         if (index < 0) return error("This annotation no longer exists.");
-        if (message.type === "ui.delete") records.splice(index, 1);
+        const deleting = message.type === "ui.delete";
+        if (deleting) records.splice(index, 1);
         else records[index] = {...records[index], note: message.note, updatedAt: new Date().toISOString()};
         await save(target, records);
+        if (deleting && ui.site?.url === target && ui.source !== null) {
+          // The storage event reconciles other tabs. Clear the interacting page before acknowledging.
+          await sendTab(ui.source, {type: "ui.deleted", url: target, id: message.id}).catch(() => {});
+        }
         return {};
       }
+      case "ui.bookmarks":
+      case "ui.bookmarkSave":
+      case "ui.bookmarkEdit":
+      case "ui.bookmarkOpen":
+      case "ui.bookmarkDelete":
+        return bookmarks(message, ui);
+      case "ui.page": {
+        const panel = message.panel;
+        if (!P.pagePanels.has(panel) || (!ui.top && ui.site.panel !== panel)) return;
+        if (!url) return error("Open an HTTP or HTTPS page and grant Thalamark website access.");
+        const page = await sendTab(ui.source, {type: "ui.page", panel, token: message.token});
+        return page?.url === url ? page : error("The source page changed. Open this tool again.");
+      }
+      case "ui.openTool":
+        if (ui.top || ui.site.panel !== message.panel || !P.pagePanels.has(message.panel)) return;
+        await openWorkspace(message.panel, ui.source);
+        return {};
       case "ui.rename":
         if (!ui.top || !validName(message.name)) return error("Use an Archive name of 1–120 characters.");
         await browser.storage.local.set({[nameKey]: message.name});

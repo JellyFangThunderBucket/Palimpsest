@@ -98,6 +98,7 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
           if (message.type === "ui.context" && (!message.token || message.token === token)) {
             return {url, panel: "search", resolved: {}};
           }
+          if (message.type === "ui.page") return {url, title: literal, count: 12, minutes: 1};
           if (message.type === "ui.selection") return {url, title: literal, anchor: anchorData};
           if (message.type === "ui.toggle") return {available: true};
         },
@@ -119,7 +120,7 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
       }
     };
     const context = vm.createContext({browser, URL, crypto: {randomUUID}});
-    for (const file of ["annotations.js", "background.js"]) {
+    for (const file of ["annotations.js", "page-tools.js", "background.js"]) {
       vm.runInContext(readFileSync(path.join(__dirname, base, file), "utf8"), context);
     }
     return calls;
@@ -185,9 +186,36 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
   assert.ok(opened.every(url => !url.includes(customName)));
   assert.equal(forwarded.some(message => JSON.stringify(message).includes(customName)), false);
 
-  await dispatch({type: "ui.site", source, enabled: false}, workspace);
-  assert.equal((await dispatch({type: "page.load", url}, page)).records.length, 0);
-  assert.equal((await dispatch({type: "ui.data", source}, workspace)).records.length, 1);
-  await dispatch({type: "ui.delete", source, url, id: record.id}, workspace);
+  const savedRecords = (await dispatch({type: "ui.data", source}, workspace)).records;
+  assert.equal(savedRecords.length, 1);
+  const deletion = {type: "ui.delete", source, url, id: record.id};
+  fail = true;
+  assert.ok((await dispatch(deletion, workspace)).error);
+  assert.equal((await dispatch({type: "page.load", url}, page)).records.length, 1);
+  assert.equal(forwarded.some(message => message.type === "ui.deleted"), false);
+  fail = false;
+  assert.equal((await dispatch(deletion, workspace)).error, undefined);
+  assert.ok(forwarded.some(message => message.type === "ui.deleted" && message.id === record.id && message.url === url));
   assert.equal((await dispatch({type: "ui.data", source}, workspace)).records.length, 0);
+  assert.equal((await dispatch({type: "page.load", url}, page)).records.length, 0);
+  ({message: dispatch} = launch());
+  assert.equal((await dispatch({type: "page.load", url}, page)).records.length, 0);
+  assert.equal((await dispatch({type: "ui.data", source}, workspace)).records.length, 0);
+
+  assert.ok((await dispatch({type: "ui.bookmarks", source}, page)).error);
+  assert.ok((await dispatch({type: "ui.page", source, token, panel: "info"}, frame)).error);
+  assert.equal((await dispatch({type: "ui.page", source, panel: "info"}, workspace)).count, 12);
+  const add = {type: "ui.bookmarkSave", source, folder: "Notes", title: "Annotated page"};
+  const {items: [bookmark]} = await dispatch(add, workspace);
+  assert.equal(bookmark.url, url);
+  assert.ok((await dispatch(add, workspace)).error);
+  await dispatch({type: "ui.bookmarkEdit", source, id: bookmark.id, folder: "Read later", title: "Saved excerpt"}, workspace);
+  ({message: dispatch} = launch());
+  const {items: [updated]} = await dispatch({type: "ui.bookmarks", source}, workspace);
+  assert.equal(updated.folder, "Read later");
+  assert.equal(updated.title, "Saved excerpt");
+  await dispatch({type: "ui.bookmarkOpen", source, id: bookmark.id}, workspace);
+  assert.equal(opened.at(-1), url);
+  await dispatch({type: "ui.bookmarkDelete", source, id: bookmark.id}, workspace);
+  assert.equal((await dispatch({type: "ui.bookmarks", source}, workspace)).items.length, 0);
 });
