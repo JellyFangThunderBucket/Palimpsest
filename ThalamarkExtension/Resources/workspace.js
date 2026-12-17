@@ -13,7 +13,7 @@
   const activity = Activity.create(drawer, {onSelect: select, onDismiss: dismiss});
   const navigation = PrivateNavigation.create(root);
   Activity.styles(document);
-  Activity.fit(root);
+  Activity.fit(root, activity.resize);
   const reopen = ThalamarkUI.button("Show Thalamark", () => {
     activity.shell.hidden = false;
     reopen.hidden = true;
@@ -29,7 +29,7 @@
   function loadArchive() {
     if (!archiveModules) {
       archiveModules = (async () => {
-        for (const file of ["vault-crypto.js", "vault-db.js", "vault.js", "archive-ui.js"]) {
+        for (const file of ["vault-crypto.js", "vault-db.js", "vault.js", "archive-images.js", "archive-ui.js"]) {
           await new Promise((resolve, reject) => {
             const script = document.createElement("script");
             script.src = browser.runtime.getURL(file);

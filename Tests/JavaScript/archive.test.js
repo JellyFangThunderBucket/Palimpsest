@@ -53,6 +53,80 @@ test("stores an encrypted catalog and file, then authenticates both after reload
   assert.deepEqual(reloaded.items, []);
 });
 
+test("opens a legacy flat catalog and encrypts nested folders, names, and file moves without rewriting files", async () => {
+  const db = new MemoryDatabase();
+  const salt = C.random(C.saltBytes);
+  const legacyKey = await C.derive(passphrase, salt);
+  const id = crypto.randomUUID();
+  const bytes = C.encoder.encode(body);
+  const file = {id, name, mime: "text/plain", size: bytes.length, importedAt: "2026-12-16T04:37:00Z"};
+  const original = await C.seal(legacyKey, bytes, C.aad("file", id));
+  db.files.set(id, original);
+  const catalog = await C.seal(legacyKey, C.encoder.encode(JSON.stringify([file])), C.aad("catalog", 5));
+  db.header = {version: C.version, revision: 5, salt, catalog};
+  const vault = new Vault(db);
+  await vault.unlock(passphrase);
+  assert.deepEqual(vault.items, [file]);
+  assert.deepEqual(vault.folders, []);
+
+  const folderName = "Private correspondence 2034";
+  const subfolderName = "Drafts and revisions 2034";
+  const renamed = "Renamed private journal.txt";
+  await vault.createFolder(folderName);
+  const [parent] = vault.folders;
+  await assert.rejects(vault.createFolder(folderName), /already exists/);
+  await vault.createFolder("Drafts", parent.id);
+  const child = vault.folders.find(folder => folder.parentID === parent.id);
+  await vault.renameFolder(child.id, subfolderName);
+  await assert.rejects(vault.updateFile(id, renamed, crypto.randomUUID()), /unavailable/);
+  await vault.updateFile(id, renamed, child.id);
+  assert.equal(db.files.get(id), original);
+  assert.deepEqual(db.header.salt, salt);
+  for (const text of [folderName, subfolderName, renamed, child.id]) {
+    assert.equal(Buffer.from(db.header.catalog).includes(Buffer.from(text)), false);
+  }
+  const clear = await C.unseal(legacyKey, db.header.catalog, C.aad("catalog", db.header.revision));
+  assert.equal(JSON.parse(C.decoder.decode(clear)).files[0].folderID, child.id);
+  await assert.rejects(vault.deleteFolder(parent.id), /Empty the folder/);
+  await assert.rejects(vault.deleteFolder(child.id), /Empty the folder/);
+  vault.lock();
+  assert.deepEqual(vault.folders, []);
+  await assert.rejects(vault.updateFile(id, "Locked", null), /Unlock/);
+
+  const reopened = new Vault(db);
+  await reopened.unlock(passphrase);
+  assert.deepEqual(reopened.folders, [parent, {...child, name: subfolderName}]);
+  assert.deepEqual(reopened.items, [{...file, name: renamed, folderID: child.id}]);
+  assert.deepEqual(await reopened.read(id), bytes);
+  await reopened.importFile(new File(["new contents"], "new.txt"), undefined, child.id);
+  assert.equal(reopened.items[0].folderID, child.id);
+  await reopened.delete(reopened.items[0].id);
+  await reopened.updateFile(id, renamed, null);
+  await reopened.deleteFolder(child.id);
+  await reopened.deleteFolder(parent.id);
+  assert.deepEqual(reopened.folders, []);
+  assert.deepEqual(await reopened.read(id), bytes);
+  assert.equal(db.files.get(id), original);
+});
+
+test("rejects an authenticated catalog with cyclic folder relationships and keeps its data", async () => {
+  const db = new MemoryDatabase();
+  const salt = C.random(C.saltBytes);
+  const key = await C.derive(passphrase, salt);
+  const first = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  const invalid = {files: [], folders: [
+    {id: first, name: "First", parentID: second},
+    {id: second, name: "Second", parentID: first}
+  ]};
+  const catalog = await C.seal(key, C.encoder.encode(JSON.stringify(invalid)), C.aad("catalog", 0));
+  db.header = {version: C.version, revision: 0, salt, catalog};
+  const vault = new Vault(db);
+  await assert.rejects(vault.unlock(passphrase), /could not be verified/);
+  assert.equal(vault.unlocked, false);
+  assert.equal(db.header.catalog, catalog);
+});
+
 test("a competing tab and damaged file fail closed", async () => {
   const db = new MemoryDatabase();
   const first = new Vault(db);

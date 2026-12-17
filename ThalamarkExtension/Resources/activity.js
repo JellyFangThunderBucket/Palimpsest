@@ -2,6 +2,7 @@
 
 globalThis.Activity = (() => {
   const panels = PageTools.panels;
+  const widthKey = "drawer-width:v1";
   const paths = {
     annotations: ["M6 3h9l4 4v14H6z", "M14 3v5h5", "M9 12h7m-7 4h7"],
     search: ["M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z", "m16 16 4 4"],
@@ -14,6 +15,9 @@ globalThis.Activity = (() => {
     dismiss: ["m14 6-6 6 6 6"],
     file: ["M6 3h9l4 4v14H6z", "M14 3v5h5"],
     folder: ["M3 7h7l2 2h9v11H3z"],
+    "new-folder": ["M3 7h7l2 2h9v11H3z", "M9 14h6m-3-3v6"],
+    list: ["M8 6h12M8 12h12M8 18h12M4 6h.1M4 12h.1M4 18h.1"],
+    grid: ["M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"],
     import: ["M12 3v12m-4-4 4 4 4-4", "M4 15v5h16v-5"],
     photo: ["M3 5h18v14H3z", "m4 17 6-6 4 4 3-3 4 5", "M16 8v.1"],
     preview: ["M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
@@ -26,7 +30,7 @@ globalThis.Activity = (() => {
     :host, .thalamark-shell {
       ${Solstice.declarations}
       color-scheme: only light;
-      font: 16px/1.4 system-ui, sans-serif;
+      font: 15px/1.32 system-ui, sans-serif;
       color: var(--solstice-structure);
       --thalamark-rule: color-mix(in srgb, var(--solstice-structure) 22%, var(--solstice-paper));
       --thalamark-surface: var(--solstice-paper);
@@ -46,7 +50,7 @@ globalThis.Activity = (() => {
       box-sizing: border-box;
       display: flex;
       flex-direction: column;
-      padding-block: 3px;
+      padding-block: 2px;
       overflow: auto;
       scrollbar-width: none;
       overscroll-behavior: contain;
@@ -62,14 +66,14 @@ globalThis.Activity = (() => {
       margin: 0;
       padding: 0;
       border: 0;
-      border-radius: 7px;
+      border-radius: 6px;
       color: inherit;
       background: transparent;
       font: inherit;
       cursor: pointer;
       touch-action: manipulation;
     }
-    .thalamark-rail button svg { display: block; width: 21px; height: 21px; }
+    .thalamark-rail button svg { display: block; width: 19px; height: 19px; }
     .thalamark-rail button[aria-expanded="true"] {
       background: var(--thalamark-active);
       box-shadow: inset 2px 0 currentColor;
@@ -81,11 +85,13 @@ globalThis.Activity = (() => {
     .thalamark-rail .thalamark-dismiss { margin-top: auto; }
     .thalamark-separator {
       flex: 0 0 1px;
-      margin: 4px 10px;
+      margin: 2px 11px;
       background: var(--thalamark-rule);
     }
+    .thalamark-drawer-track { position: relative; flex: 0 0 auto; height: 100%; }
+    .thalamark-drawer-track.is-reader { flex: 1 1 auto; min-inline-size: 0; }
     .thalamark-drawer {
-      flex: 0 0 auto;
+      box-sizing: border-box;
       inline-size: 0;
       min-inline-size: 0;
       height: 100%;
@@ -105,20 +111,47 @@ globalThis.Activity = (() => {
       pointer-events: auto;
       box-shadow: inset 1px 0 var(--thalamark-rule);
     }
-    .thalamark-drawer.is-open.drawer-body { padding-inline: 9px; }
-    .thalamark-drawer.is-open.thalamark-reader {
-      inline-size: calc(100% - 46px);
+    .thalamark-drawer.is-open.drawer-body { padding-inline: 8px; }
+    .thalamark-drawer.is-open.thalamark-reader { inline-size: 100%; }
+    .thalamark-drawer-track.is-resizing .thalamark-drawer { transition: none; }
+    .thalamark-resize {
+      position: absolute;
+      z-index: 1;
+      inset-inline-end: -28px;
+      top: calc(50% - 24px);
+      width: 44px;
+      height: 48px;
+      cursor: ew-resize;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .thalamark-resize[hidden] { display: none; }
+    .thalamark-resize::before {
+      content: "";
+      position: absolute;
+      inset: 9px auto 9px 11px;
+      width: 9px;
+      background: var(--thalamark-surface);
+      border: 1px solid var(--solstice-structure);
+      border-radius: 4px;
+      box-shadow: inset 4px 0 var(--thalamark-rule);
+    }
+    .thalamark-resize:is(:focus-visible, :active)::before {
+      background: var(--thalamark-active);
+      outline: 2px solid currentColor;
+      outline-offset: 2px;
     }
     .thalamark-drawer iframe {
       display: block;
-      width: var(--thalamark-drawer-width, 38vw);
+      width: 100%;
       height: 100%;
       border: 0;
     }
     .thalamark-fallback {
       padding: 8px;
       margin: 0;
-      font: 16px/1.35 system-ui, sans-serif;
+      font: 15px/1.32 system-ui, sans-serif;
       overflow-wrap: anywhere;
     }
     .thalamark-fallback button {
@@ -161,6 +194,109 @@ globalThis.Activity = (() => {
     }
   }
 
+  function resizeHandle(shell, track, drawer) {
+    const handle = document.createElement("div");
+    handle.className = "thalamark-resize";
+    handle.hidden = true;
+    handle.tabIndex = 0;
+    handle.setAttribute("role", "separator");
+    handle.setAttribute("aria-label", "Resize drawer");
+    handle.setAttribute("aria-orientation", "vertical");
+    handle.setAttribute("aria-controls", drawer.id);
+    handle.title = "Resize drawer";
+    const storage = browser.storage.local;
+    let preferred;
+    let initialRead = true;
+    let available = 0;
+    let width = 0;
+    let min = 0;
+    let max = 0;
+    let drag;
+
+    function paint(value = preferred ?? available * 0.38) {
+      width = Math.max(min, Math.min(max, Math.round(value)));
+      shell.style.setProperty("--thalamark-drawer-width", width + "px");
+      handle.setAttribute("aria-valuenow", width);
+      handle.setAttribute("aria-valuetext", width + " pixels");
+    }
+
+    function restore(value) {
+      preferred = Number.isFinite(value) && value > 0 ? value : undefined;
+      if (!drag) paint();
+    }
+
+    storage.get(widthKey).then(settings => {
+      if (initialRead) restore(settings[widthKey]);
+    }).catch(() => {});
+    browser.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local" || !Object.hasOwn(changes, widthKey)) return;
+      initialRead = false;
+      restore(changes[widthKey].newValue);
+    });
+
+    function save() {
+      if (!width) return;
+      preferred = width;
+      initialRead = false;
+      storage.set({[widthKey]: width}).catch(() => {});
+    }
+
+    function end(commit) {
+      if (!drag) return;
+      const {id, startWidth} = drag;
+      drag = undefined;
+      if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
+      track.classList.remove("is-resizing");
+      if (commit && width !== startWidth) save();
+      else paint();
+    }
+
+    handle.addEventListener("pointerdown", event => {
+      if (!event.isTrusted || !event.isPrimary || event.button !== 0 || drag || min === max) return;
+      event.preventDefault();
+      handle.setPointerCapture(event.pointerId);
+      drag = {id: event.pointerId, x: event.clientX, startWidth: width};
+      track.classList.add("is-resizing");
+    });
+    handle.addEventListener("pointermove", event => {
+      if (!event.isTrusted || event.pointerId !== drag?.id) return;
+      paint(drag.startWidth + event.clientX - drag.x);
+    });
+    handle.addEventListener("pointerup", event => {
+      if (event.isTrusted && event.pointerId === drag?.id) end(true);
+    });
+    for (const type of ["pointercancel", "lostpointercapture"]) {
+      handle.addEventListener(type, event => {
+        if (event.isTrusted && event.pointerId === drag?.id) end(false);
+      });
+    }
+    handle.addEventListener("keydown", event => {
+      if (!event.isTrusted) return;
+      const target = {ArrowLeft: width - 16, ArrowRight: width + 16, Home: min, End: max};
+      if (!Object.hasOwn(target, event.key)) return;
+      event.preventDefault();
+      const previous = width;
+      paint(target[event.key]);
+      if (width !== previous) save();
+    });
+    return {
+      handle,
+      resize(viewportWidth) {
+        available = viewportWidth;
+        max = Math.max(0, Math.floor(available - 46 - Math.max(54, available * .16)));
+        min = Math.min(128, max);
+        end(false);
+        paint();
+        handle.setAttribute("aria-valuemin", min);
+        handle.setAttribute("aria-valuemax", max);
+      },
+      show(visible) {
+        if (!visible) end(false);
+        handle.hidden = !visible;
+      }
+    };
+  }
+
   function create(drawer, {onSelect, onDismiss}) {
     const shell = document.createElement("aside");
     shell.className = "thalamark-shell";
@@ -197,36 +333,51 @@ globalThis.Activity = (() => {
     rail.append(dismiss);
     drawer.classList.add("thalamark-drawer");
     drawer.inert = true;
-    shell.append(rail, drawer);
+    const track = document.createElement("div");
+    track.className = "thalamark-drawer-track";
+    const resizing = resizeHandle(shell, track, drawer);
+    track.append(drawer, resizing.handle);
+    shell.append(rail, track);
     return {
       shell,
+      resize: resizing.resize,
       show(panel) {
+        const reader = Boolean(panel && drawer.classList.contains("thalamark-reader"));
         for (const [id, button] of buttons) button.setAttribute("aria-expanded", String(id === panel));
         drawer.inert = !panel;
         drawer.classList.toggle("is-open", Boolean(panel));
+        track.classList.toggle("is-reader", reader);
+        resizing.show(Boolean(panel) && !reader);
       },
       focus(panel) { buttons.get(panel)?.focus(); }
     };
   }
 
-  function fit(element) {
+  function fit(element, resize) {
     const viewport = window.visualViewport;
+    let previousWidth;
     function update() {
       const width = viewport?.width ?? window.innerWidth;
       const height = viewport?.height ?? window.innerHeight;
       const top = viewport?.offsetTop ?? 0;
       const left = viewport?.offsetLeft ?? 0;
-      element.style.setProperty("--thalamark-drawer-width", Math.round(width * 0.38) + "px");
       element.style.setProperty("--thalamark-viewport-height", height + "px");
       element.style.setProperty("--thalamark-viewport-width", width + "px");
       element.style.setProperty("--thalamark-viewport-left", left + "px");
       element.style.setProperty("--thalamark-viewport-top", top + "px");
       element.style.setProperty("--thalamark-viewport-bottom", top + height + "px");
+      const style = getComputedStyle(element);
+      const available = width - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+      if (available !== previousWidth) {
+        previousWidth = available;
+        resize(available);
+      }
     }
     viewport?.addEventListener("resize", update);
     viewport?.addEventListener("scroll", update, {passive: true});
     window.addEventListener("resize", update);
     update();
+    return update;
   }
 
   return {panels, styles, create, fit, icon};

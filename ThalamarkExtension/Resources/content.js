@@ -17,6 +17,7 @@
   let drawerTimer;
   let current;
   let activity;
+  let fitBar;
   let drawer;
   let tabID;
 
@@ -24,7 +25,8 @@
   host.setAttribute("data-thalamark-ui", "");
   Object.assign(host.style, {all: "initial", position: "fixed", zIndex: "2147483647",
     top: "calc(var(--thalamark-viewport-top, 0px) + env(safe-area-inset-top, 0px))",
-    left: "calc(var(--thalamark-viewport-left, 0px) + env(safe-area-inset-left, 0px))",
+    left: "var(--thalamark-viewport-left, 0px)",
+    paddingLeft: "env(safe-area-inset-left, 0px)", paddingRight: "env(safe-area-inset-right, 0px)",
     height: "calc(var(--thalamark-viewport-height, 100dvh) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))",
     width: "max-content", pointerEvents: "none"});
   // Closed shadow isolates styling. The extension-origin frame isolates input and data.
@@ -43,10 +45,11 @@
       drawer.id = "thalamark-drawer";
       activity = Activity.create(drawer, {onSelect: selectPanel, onDismiss: dismiss});
       activity.shell.style.pointerEvents = "auto";
-      Activity.fit(host);
     }
     shadow.append(activity.shell);
     mount();
+    if (fitBar) fitBar();
+    else fitBar = Activity.fit(host, activity.resize);
   }
 
   function dismiss() {

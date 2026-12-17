@@ -116,7 +116,7 @@ globalThis.VaultCrypto = (() => {
   }
 
   return {version, fileLimit, saltBytes, transferLimit, ivBytes, tagBytes, validPassphrase, derive, seal, unseal,
-    aad, random, bytes, equalBytes, validMetadata, safeMIME, openTransfer, encoder, decoder};
+    aad, random, bytes, equalBytes, validID, validMetadata, safeMIME, openTransfer, encoder, decoder};
 })();
 
 if (typeof module !== "undefined") module.exports = globalThis.VaultCrypto;

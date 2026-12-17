@@ -4,6 +4,7 @@ globalThis.ArchiveVault = (() => {
   const C = globalThis.VaultCrypto ?? require("./vault-crypto.js");
   const {Conflict} = globalThis.VaultDatabase ?? require("./vault-db.js");
   const timeout = 60_000;
+  const folderNameLimit = 255;
   const invalid = "The encrypted Archive could not be verified. Its data has been preserved.";
 
   function validHeader(header) {
@@ -11,18 +12,53 @@ globalThis.ArchiveVault = (() => {
       C.bytes(header.salt).length === C.saltBytes && C.bytes(header.catalog).length >= C.ivBytes + C.tagBytes;
   }
 
+  function validName(name, limit) {
+    return typeof name === "string" && name.trim().length > 0 && name.length <= limit &&
+      !/[\u0000-\u001f\u007f]/.test(name);
+  }
+
+  function decodeCatalog(clear, ids) {
+    const value = JSON.parse(C.decoder.decode(clear));
+    // Existing Archives store their file list directly in the encrypted catalog.
+    const {files, folders} = Array.isArray(value) ? {files: value, folders: []} : value;
+    const expected = new Set(ids);
+    if (!Array.isArray(files) || files.length !== expected.size || !Array.isArray(folders)) throw new Error();
+    const byID = new Map();
+    for (const folder of folders) {
+      if (!folder || !C.validID(folder.id) || !validName(folder.name, folderNameLimit) ||
+          (folder.parentID !== null && !C.validID(folder.parentID)) ||
+          byID.has(folder.id) || expected.has(folder.id)) throw new Error();
+      byID.set(folder.id, folder);
+    }
+    const checked = new Set([null]);
+    for (const {id} of folders) {
+      const path = new Set();
+      let current = id;
+      while (!checked.has(current)) {
+        if (!byID.has(current) || path.has(current)) throw new Error();
+        path.add(current);
+        current = byID.get(current).parentID ?? null;
+      }
+      for (const parent of path) checked.add(parent);
+    }
+    if (!files.every(file => C.validMetadata(file) && expected.delete(file.id) &&
+        (file.folderID == null || byID.has(file.folderID)))) throw new Error();
+    return {files, folders};
+  }
+
   class Vault {
     #db;
     #key;
     #header;
-    #items = [];
+    #catalog = {files: [], folders: []};
     #epoch = 0;
     #deadline = 0;
     #busy = false;
 
     constructor(database) { this.#db = database; }
     get unlocked() { return !!this.#key; }
-    get items() { return this.#items.slice(); }
+    get items() { return this.#catalog.files.map(file => ({...file})); }
+    get folders() { return this.#catalog.folders.map(folder => ({...folder})); }
 
     async exists() {
       const {header, ids} = await this.#db.snapshot();
@@ -34,7 +70,7 @@ globalThis.ArchiveVault = (() => {
       this.#epoch++;
       this.#key = undefined;
       this.#header = undefined;
-      this.#items = [];
+      this.#catalog = {files: [], folders: []};
       this.#deadline = 0;
     }
 
@@ -70,7 +106,7 @@ globalThis.ArchiveVault = (() => {
         const {header, ids} = await this.#db.snapshot();
         let key;
         let head;
-        let items;
+        let catalog;
         const current = () => {
           if (epoch !== this.#epoch) throw new Error("The Archive locked. Unlock it and try again.");
         };
@@ -80,8 +116,8 @@ globalThis.ArchiveVault = (() => {
           }
           const salt = C.random(C.saltBytes);
           key = await C.derive(passphrase, salt);
-          items = [];
-          head = await this.#sealCatalog(items, key, salt, 0);
+          catalog = {files: [], folders: []};
+          head = await this.#sealCatalog(catalog, key, salt, 0);
           current();
           await this.#db.commit(null, head, null, current);
         } else {
@@ -91,10 +127,7 @@ globalThis.ArchiveVault = (() => {
             if (!validHeader(header)) throw new Error();
             key = await C.derive(passphrase, header.salt);
             const clear = await C.unseal(key, header.catalog, C.aad("catalog", header.revision));
-            items = JSON.parse(C.decoder.decode(clear));
-            const expected = new Set(ids);
-            if (!Array.isArray(items) || items.length !== expected.size ||
-                !items.every(item => C.validMetadata(item) && expected.delete(item.id))) throw new Error();
+            catalog = decodeCatalog(clear, ids);
             head = header;
           } catch {
             throw new Error("The passphrase was incorrect or the encrypted Archive could not be verified.");
@@ -103,20 +136,21 @@ globalThis.ArchiveVault = (() => {
         current();
         this.#header = head;
         this.#key = key;
-        this.#items = items;
+        this.#catalog = catalog;
         this.#deadline = Date.now() + timeout;
       });
     }
 
-    async #sealCatalog(items, key, salt, revision) {
-      const catalog = await C.seal(key, C.encoder.encode(JSON.stringify(items)), C.aad("catalog", revision));
+    async #sealCatalog(entries, key, salt, revision) {
+      const value = entries.folders.length ? entries : entries.files;
+      const catalog = await C.seal(key, C.encoder.encode(JSON.stringify(value)), C.aad("catalog", revision));
       return {version: C.version, revision, salt, catalog};
     }
 
-    async #commit(epoch, items, change) {
+    async #commit(epoch, entries, change) {
       this.#active(epoch);
       const head = this.#header;
-      const next = await this.#sealCatalog(items, this.#key, head.salt, head.revision + 1);
+      const next = await this.#sealCatalog(entries, this.#key, head.salt, head.revision + 1);
       this.#active(epoch);
       try {
         await this.#db.commit(head, next, change, () => this.#active(epoch));
@@ -126,12 +160,73 @@ globalThis.ArchiveVault = (() => {
       }
       this.#active(epoch);
       this.#header = next;
-      this.#items = items;
+      this.#catalog = entries;
     }
 
-    async importFile(file, transferPassphrase) {
+    #folder(id) {
+      const folder = this.#catalog.folders.find(entry => entry.id === id);
+      if (!folder) throw new Error("The folder is unavailable.");
+      return folder;
+    }
+
+    #folderName(name, parentID, id) {
+      if (!validName(name, folderNameLimit)) throw new Error("Enter a valid folder name.");
+      const clean = name.trim();
+      if (this.#catalog.folders.some(folder => folder.parentID === parentID && folder.name === clean && folder.id !== id)) {
+        throw new Error("A folder with that name already exists here.");
+      }
+      return clean;
+    }
+
+    async createFolder(name, parentID = null) {
       return this.#run(async epoch => {
         this.#active(epoch);
+        if (parentID !== null) this.#folder(parentID);
+        const folder = {id: crypto.randomUUID(), name: this.#folderName(name, parentID), parentID};
+        await this.#commit(epoch, {...this.#catalog, folders: [...this.#catalog.folders, folder]});
+      });
+    }
+
+    async renameFolder(id, name) {
+      return this.#run(async epoch => {
+        this.#active(epoch);
+        const folder = this.#folder(id);
+        const clean = this.#folderName(name, folder.parentID, id);
+        const folders = this.#catalog.folders.map(entry => entry.id === id ? {...entry, name: clean} : entry);
+        await this.#commit(epoch, {...this.#catalog, folders});
+      });
+    }
+
+    async deleteFolder(id) {
+      return this.#run(async epoch => {
+        this.#active(epoch);
+        this.#folder(id);
+        if (this.#catalog.folders.some(folder => folder.parentID === id) ||
+            this.#catalog.files.some(file => file.folderID === id)) throw new Error("Empty the folder before deleting it.");
+        const folders = this.#catalog.folders.filter(folder => folder.id !== id);
+        await this.#commit(epoch, {...this.#catalog, folders});
+      });
+    }
+
+    async updateFile(id, name, folderID) {
+      return this.#run(async epoch => {
+        this.#active(epoch);
+        if (folderID != null) this.#folder(folderID);
+        const original = this.#catalog.files.find(file => file.id === id);
+        if (!original) throw new Error("The file is unavailable.");
+        if (name !== original.name && !validName(name, 4096)) throw new Error("Enter a valid file name.");
+        const clean = name === original.name ? name : name.trim();
+        if (clean === original.name && (original.folderID ?? null) === (folderID ?? null)) return;
+        const files = this.#catalog.files.map(file => file === original ?
+          {...file, name: clean, folderID: folderID ?? undefined} : file);
+        await this.#commit(epoch, {...this.#catalog, files});
+      });
+    }
+
+    async importFile(file, transferPassphrase, folderID = null) {
+      return this.#run(async epoch => {
+        this.#active(epoch);
+        if (folderID !== null) this.#folder(folderID);
         const migrating = transferPassphrase !== undefined;
         if (file.size > (migrating ? C.transferLimit : C.fileLimit)) {
           throw new Error(migrating ? "The native transfer exceeds the supported size." : "Files must be 25 MiB or smaller.");
@@ -146,21 +241,23 @@ globalThis.ArchiveVault = (() => {
           this.#active(epoch);
           item = transfer.record;
           contents = transfer.contents;
-          if (this.#items.some(entry => entry.nativeID === item.nativeID)) {
+          if (this.#catalog.files.some(entry => entry.nativeID === item.nativeID)) {
             throw new Error("This native file has already been migrated to this Archive.");
           }
         }
         item.id = crypto.randomUUID();
+        if (folderID !== null) item.folderID = folderID;
         if (!C.validMetadata(item)) throw new Error("The selected file information is unsupported or the file is too large.");
         const ciphertext = await C.seal(this.#key, contents, C.aad("file", item.id));
-        await this.#commit(epoch, [item, ...this.#items], {id: item.id, ciphertext});
+        const files = [item, ...this.#catalog.files];
+        await this.#commit(epoch, {...this.#catalog, files}, {id: item.id, ciphertext});
       });
     }
 
     async read(id) {
       return this.#run(async epoch => {
         this.#active(epoch);
-        const item = this.#items.find(value => value.id === id);
+        const item = this.#catalog.files.find(value => value.id === id);
         if (!item) throw new Error("The file is unavailable.");
         let bytes;
         try {
@@ -182,8 +279,9 @@ globalThis.ArchiveVault = (() => {
     async delete(id) {
       return this.#run(async epoch => {
         this.#active(epoch);
-        if (!this.#items.some(item => item.id === id)) throw new Error("The file is unavailable.");
-        await this.#commit(epoch, this.#items.filter(item => item.id !== id), {id});
+        const files = this.#catalog.files.filter(item => item.id !== id);
+        if (files.length === this.#catalog.files.length) throw new Error("The file is unavailable.");
+        await this.#commit(epoch, {...this.#catalog, files}, {id});
       });
     }
   }

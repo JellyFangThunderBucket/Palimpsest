@@ -1,5 +1,5 @@
 :root {
-  font: 16px/1.4 system-ui, sans-serif;
+  font: 15px/1.32 system-ui, sans-serif;
   color-scheme: only light;
   color: var(--solstice-structure, #392F5A);
   background: var(--solstice-paper, #FFF8F0);
@@ -13,28 +13,28 @@ body { margin: 0; }
 #workspace {
   height: var(--thalamark-viewport-height, 100dvh);
   box-sizing: border-box;
-  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
 .drawer-body {
   box-sizing: border-box;
-  padding: 9px;
+  padding: 8px;
   overflow-wrap: anywhere;
 }
 
-h1 { font-size: 19px; margin: 0 0 .65rem; }
-h2 { font-size: 16px; margin: .65rem 0 .3rem; }
-p, blockquote, form { margin: .6rem 0; }
-ul { list-style: none; padding: 0; }
-li { padding: .6rem 0; border-top: 1px solid var(--rule); }
+h1 { font-size: 17px; margin: 0 0 .45rem; }
+h2 { font-size: 15px; margin: .5rem 0 .2rem; }
+p, blockquote, form { margin: .42rem 0; }
+ul { list-style: none; padding: 0; margin: .45rem 0; }
+li { padding: .42rem 0; border-top: 1px solid var(--rule); }
 button, select, input, textarea { font: inherit; }
 button, select, input, textarea, .download {
   box-sizing: border-box;
   width: 100%;
   max-width: 100%;
-  margin-block: 4px;
+  margin-block: 2px;
 }
-input, textarea, select { padding: 5px; min-height: 44px; display: block; }
+input, textarea, select { padding: 4px 6px; min-height: 44px; display: block; font-size: 16px; }
 button, summary, .download {
   min-height: 44px;
   cursor: pointer;
@@ -45,14 +45,14 @@ input, textarea, select {
   color: inherit;
   background: var(--solstice-paper);
   border: 1px solid var(--rule);
-  border-radius: 7px;
+  border-radius: 5px;
 }
 button, .download {
-  padding: 5px;
+  padding: 4px 6px;
   color: inherit;
   background: var(--solstice-paper);
   border: 1px solid var(--rule);
-  border-radius: 7px;
+  border-radius: 5px;
 }
 button:active { background: var(--solstice-active); }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible {
@@ -61,7 +61,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 button.primary, button[type=submit], .download { background: var(--solstice-primary); }
 button.important, .warning { background: var(--solstice-important); }
-.warning { padding: .6rem; border-radius: 7px; }
+.warning { padding: .45rem; border-radius: 5px; }
 a { color: inherit; }
 summary { display: list-item; align-content: center; }
 blockquote { white-space: pre-wrap; padding-left: .4rem; border-left: 2px solid var(--rule); }
@@ -73,7 +73,7 @@ img.file-preview { max-width: 100%; height: auto; }
 
 .download { display: grid; align-content: center; }
 
-dt { margin-top: .75rem; font-weight: 600; }
+dt { margin-top: .5rem; font-weight: 600; }
 dd { margin: 0; }
 a { overflow-wrap: anywhere; }
 
@@ -87,3 +87,7 @@ a { overflow-wrap: anywhere; }
 .thalamark-reader .reading-content p { margin-block: 1rem; }
 .reading-content pre { white-space: pre-wrap; }
 .reading-content li { margin-inline-start: 1rem; list-style: disc; border: 0; padding: .2rem 0; }
+
+@media (pointer: fine) {
+  button, summary, input, select, .download { min-height: 34px; }
+}

@@ -157,6 +157,7 @@
 				000000000000000000000070,
 				000000000000000000000072,
 				000000000000000000000074,
+				000000000000000000000076,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -189,8 +190,8 @@
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				MARKETING_VERSION = 0.5.1;
-				CURRENT_PROJECT_VERSION = 7;
+				MARKETING_VERSION = 0.6.0;
+				CURRENT_PROJECT_VERSION = 8;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				ENABLE_TESTABILITY = YES;
 			};
@@ -204,8 +205,8 @@
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				MARKETING_VERSION = 0.5.1;
-				CURRENT_PROJECT_VERSION = 7;
+				MARKETING_VERSION = 0.6.0;
+				CURRENT_PROJECT_VERSION = 8;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 			};
 		};
@@ -296,6 +297,7 @@
 				000000000000000000000071,
 				000000000000000000000073,
 				000000000000000000000075,
+				000000000000000000000077,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -641,6 +643,16 @@
 		000000000000000000000075 = {
 			isa = PBXBuildFile;
 			fileRef = 000000000000000000000074;
+		};
+		000000000000000000000076 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.javascript;
+			path = archive-images.js;
+			sourceTree = "<group>";
+		};
+		000000000000000000000077 = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000076;
 		};
 	};
 	rootObject = 000000000000000000000001;
