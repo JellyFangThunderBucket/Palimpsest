@@ -85,6 +85,10 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
   const forwarded = [];
   let fail = false;
   let calls;
+  let waitForSource = false;
+  let waitForDeletion = false;
+  let finishSource;
+  const finishDeletions = [];
 
   function launch() {
     const browser = {
@@ -96,7 +100,11 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
           forwarded.push(message);
           if (id !== 1) throw Error("No content script");
           if (message.type === "ui.context" && (!message.token || message.token === token)) {
+            if (waitForSource) return new Promise(resolve => { finishSource = resolve; });
             return {url, panel: "search", resolved: {}};
+          }
+          if (message.type === "ui.deleted" && waitForDeletion) {
+            return new Promise(resolve => { finishDeletions.push(resolve); });
           }
           if (message.type === "ui.page") return {url, title: literal, count: 12, minutes: 1};
           if (message.type === "ui.selection") return {url, title: literal, anchor: anchorData};
@@ -119,7 +127,7 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
         }
       }
     };
-    const context = vm.createContext({browser, URL, crypto: {randomUUID}});
+    const context = vm.createContext({browser, URL, crypto: {randomUUID}, setTimeout, clearTimeout});
     for (const file of ["annotations.js", "page-tools.js", "background.js"]) {
       vm.runInContext(readFileSync(path.join(__dirname, base, file), "utf8"), context);
     }
@@ -162,9 +170,19 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
   assert.equal((await dispatch({type: "ui.data", source, token}, frame)).records[0].note, literal);
 
   const customName = "Reading Room";
+  const readSettings = {type: "ui.data", source, panel: "settings"};
+  const checkName = {type: "ui.checkArchiveName", source, token, name: customName};
+  assert.equal((await dispatch(readSettings, workspace)).archiveConfigured, false);
+  assert.ok((await dispatch(checkName, page)).error);
   assert.ok((await dispatch({type: "ui.rename", source, token, name: customName}, frame)).error);
-  await dispatch({type: "ui.rename", source, name: customName}, workspace);
-  assert.equal((await dispatch({type: "ui.data", source, token}, frame)).name, customName);
+  assert.equal((await dispatch({type: "ui.rename", source, name: customName}, workspace)).saved, true);
+  assert.equal((await dispatch({type: "ui.rename", source, name: "Another Room"}, workspace)).saved, false);
+  const setup = await dispatch(readSettings, workspace);
+  assert.equal(setup.archiveConfigured, true);
+  assert.equal(JSON.stringify(setup).includes(customName), false);
+  assert.equal((await dispatch(checkName, frame)).matches, true);
+  assert.equal((await dispatch({...checkName, name: customName.toLowerCase()}, frame)).matches, false);
+  assert.equal(JSON.stringify(await dispatch({type: "ui.data", source, token, panel: "search"}, frame)).includes(customName), false);
   assert.equal((await dispatch({type: "page.load", url}, page)).name, undefined);
   const open = {type: "ui.openArchive", source, token};
   assert.ok((await dispatch(open, frame)).error);
@@ -194,8 +212,31 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
   assert.equal((await dispatch({type: "page.load", url}, page)).records.length, 1);
   assert.equal(forwarded.some(message => message.type === "ui.deleted"), false);
   fail = false;
-  assert.equal((await dispatch(deletion, workspace)).error, undefined);
-  assert.ok(forwarded.some(message => message.type === "ui.deleted" && message.id === record.id && message.url === url));
+
+  // A Safari tab can suspend either the initial page lookup or the highlight update.
+  // Neither response is necessary to delete a stored annotation from the workspace.
+  waitForSource = true;
+  waitForDeletion = true;
+  const reading = dispatch({type: "ui.data", source}, workspace);
+  await new Promise(setImmediate);
+  assert.equal(typeof finishSource, "function");
+  let timer;
+  try {
+    const response = await Promise.race([dispatch(deletion, workspace), new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Deletion waited on the source tab.")), 300);
+    })]);
+    assert.equal(response.error, undefined);
+    assert.equal((await dispatch(deletion, workspace)).error, undefined);
+    assert.ok(forwarded.some(message => message.type === "ui.deleted" && message.id === record.id && message.url === url));
+    assert.equal((await dispatch({type: "page.load", url}, page)).records.length, 0);
+  } finally {
+    clearTimeout(timer);
+    waitForDeletion = false;
+    waitForSource = false;
+    finishSource({url, panel: "search", resolved: {}});
+    finishDeletions.forEach(resolve => resolve());
+  }
+  assert.equal((await reading).records.length, 0);
   assert.equal((await dispatch({type: "ui.data", source}, workspace)).records.length, 0);
   assert.equal((await dispatch({type: "page.load", url}, page)).records.length, 0);
   ({message: dispatch} = launch());

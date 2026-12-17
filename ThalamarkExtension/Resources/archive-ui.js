@@ -31,7 +31,6 @@ globalThis.ArchiveUI = (() => {
     let selected;
     let section = "files";
     let picking = false;
-    let navigable = true;
     let pending;
     let generation = 0;
     let timer;
@@ -46,7 +45,7 @@ globalThis.ArchiveUI = (() => {
       picker.hidden = true;
       picker.addEventListener("cancel", () => {
         picking = false;
-        if (!vault.unlocked && !navigable) lock();
+        if (!vault.unlocked) lock();
       });
       picker.addEventListener("change", () => {
         picking = false;
@@ -74,7 +73,6 @@ globalThis.ArchiveUI = (() => {
       clearTimeout(timer);
       clearPreview();
       navigation.remove();
-      navigable = false;
       if (!disposed && keepPicker) {
         render();
         report.textContent = message;
@@ -163,7 +161,6 @@ globalThis.ArchiveUI = (() => {
             lock();
             return;
           }
-          navigable = true;
           section = pending ? "import" : "files";
           resetTimer();
           render();
@@ -283,10 +280,7 @@ globalThis.ArchiveUI = (() => {
 
     function render() {
       if (!vault.unlocked) {
-        if (navigable) navigation.show([
-          ["Passphrase", () => view.querySelector("input[type=password]")?.focus()],
-          ["Close", () => lock("Archive closed.")]
-        ]);
+        navigation.remove();
         renderLocked();
         return;
       }

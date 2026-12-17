@@ -52,7 +52,7 @@ globalThis.ThalamarkUI = (() => {
 
   function mount(root, panel, options) {
     if (PageTools.pagePanels.has(panel) || panel === "bookmarks") return BrowsingToolsUI.mount(root, panel, options);
-    const {request, embedded, openArchive, onDiscovery, notice} = options;
+    const {request, embedded, openArchive, notice} = options;
     const report = status();
     report.textContent = notice ?? "";
     root.replaceChildren(element("h1", names[panel]), report);
@@ -60,6 +60,7 @@ globalThis.ThalamarkUI = (() => {
     root.append(controls);
     const list = element("ul");
     const edits = new Map();
+    const deletions = new Set();
     let data;
     let query;
     let scope;
@@ -67,6 +68,9 @@ globalThis.ThalamarkUI = (() => {
     let exportField;
     let captureControls;
     let siteControls;
+    let archiveSetup;
+    let lookupTimer;
+    let lookupRevision = 0;
     let busy = false;
     let disposed = false;
     let refreshTimer;
@@ -80,11 +84,15 @@ globalThis.ThalamarkUI = (() => {
 
     async function refresh() {
       const requested = ++revision;
-      const latest = await request("ui.data");
+      const latest = await request("ui.data", {panel});
       if (disposed || requested !== revision) return;
       data = latest;
-      if (panel === "settings") drawSite();
-      else drawList();
+      if (panel === "settings") {
+        drawSite();
+        drawArchiveSetup();
+      } else {
+        drawList();
+      }
     }
 
     function openProtected(value) {
@@ -93,6 +101,60 @@ globalThis.ThalamarkUI = (() => {
         if (result.opened) return "Archive opened in a Thalamark tab.";
         if (!embedded && !disposed && query.value === value) openArchive();
       });
+    }
+
+    function findArchive(openOnMatch = false) {
+      const value = query.value;
+      const requested = ++lookupRevision;
+      clearTimeout(lookupTimer);
+      archiveMatch.replaceChildren();
+      archiveMatch.hidden = true;
+      if (value.length === 0 || value.length > 120) return;
+      async function lookup() {
+        try {
+          const result = await request("ui.checkArchiveName", {name: value});
+          if (disposed || requested !== lookupRevision || !result.matches || query.value !== value) return;
+          if (openOnMatch) {
+            await openProtected(value);
+          } else {
+            const protectedFile = button(value + " · Protected file", () => openProtected(value));
+            protectedFile.className = "private-entry";
+            archiveMatch.append(protectedFile);
+            archiveMatch.hidden = false;
+          }
+        } catch {
+          // Keep ordinary annotation search available if the private-name check is unavailable.
+        }
+      }
+      if (openOnMatch) lookup();
+      else lookupTimer = setTimeout(lookup, 90);
+    }
+
+    async function confirmDelete(record, control, feedback) {
+      if (disposed || deletions.has(record.id)) return;
+      deletions.add(record.id);
+      control.disabled = true;
+      control.textContent = "Deleting…";
+      feedback.textContent = "";
+      try {
+        await request("ui.delete", {url: record.url, id: record.id});
+        edits.delete(record.id);
+        if (disposed) return;
+        revision++;
+        data.records = data.records.filter(entry => entry.id !== record.id);
+        drawList();
+        report.textContent = "Annotation deleted.";
+      } catch (error) {
+        if (disposed) return;
+        if (control.isConnected) feedback.textContent = error.message;
+        else report.textContent = error.message;
+      } finally {
+        deletions.delete(record.id);
+        control.disabled = false;
+        control.textContent = "Confirm deletion";
+        // A storage event can replace the row while the request is in flight.
+        if (!disposed && !control.isConnected && data.records.some(entry => entry.id === record.id)) drawList();
+      }
     }
 
     function drawList() {
@@ -104,20 +166,9 @@ globalThis.ThalamarkUI = (() => {
       }
       list.replaceChildren();
       const value = query?.value ?? "";
-      if (archiveMatch) {
-        archiveMatch.replaceChildren();
-        const found = value.length > 0 && value === data.name;
-        archiveMatch.hidden = !found;
-        onDiscovery?.(found ? () => openProtected(value) : null);
-        if (found) {
-          const protectedFile = button(value + " · Protected file", () => openProtected(value));
-          protectedFile.className = "private-entry";
-          archiveMatch.append(protectedFile);
-        }
-      }
       const records = data.records.filter(record => (panel === "search" || scope?.value === "all" || record.url === data.url) &&
         A.matches(record, value));
-      if (!records.length && (!archiveMatch || archiveMatch.hidden)) list.append(element("li", "No matching annotations."));
+      if (!records.length) list.append(element("li", "No matching annotations."));
       for (const record of records) {
         const item = element("li");
         item.append(element("strong", record.title || record.url), element("div", record.url),
@@ -137,17 +188,11 @@ globalThis.ThalamarkUI = (() => {
           return "Note saved.";
         })));
         const confirm = element("details");
-        confirm.append(element("summary", "Delete annotation"),
-          button("Confirm deletion", () => act(async () => {
-            await request("ui.delete", {url: record.url, id: record.id});
-            edits.delete(record.id);
-            if (!disposed) {
-              revision++;
-              data.records = data.records.filter(entry => entry.id !== record.id);
-              drawList();
-            }
-            return "Annotation deleted.";
-          })), button("Cancel", () => { confirm.open = false; }));
+        const feedback = status();
+        const remove = button("Confirm deletion", (_, control) => confirmDelete(record, control, feedback));
+        remove.disabled = deletions.has(record.id);
+        confirm.append(element("summary", "Delete annotation"), remove, feedback,
+          button("Cancel", () => { confirm.open = false; }));
         item.append(confirm);
         list.append(item);
       }
@@ -166,6 +211,47 @@ globalThis.ThalamarkUI = (() => {
       } else {
         siteControls.append(element("p", "On an HTTP or HTTPS page, grant Thalamark persistent website access from Safari’s extension menu and reload the page."));
       }
+    }
+
+    function drawArchiveSetup() {
+      if (data.archiveConfigured) {
+        archiveSetup.replaceChildren();
+        return;
+      }
+      if (archiveSetup.childNodes.length) return;
+      if (embedded) {
+        archiveSetup.append(button("Open Archive settings in Safari", () => act(async () => {
+          await request("ui.openSettings");
+        })));
+        return;
+      }
+      const form = element("form");
+      const name = input("text", 120);
+      name.autocomplete = "off";
+      name.autocapitalize = "none";
+      name.spellcheck = false;
+      name.required = true;
+      name.enterKeyHint = "done";
+      const submit = element("button", "Save Archive name");
+      submit.type = "submit";
+      form.append(element("h2", "Archive discovery"),
+        element("p", "Choose a name to find your Archive through Search."),
+        label("Archive name", name), submit);
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        if (!event.isTrusted) return;
+        const configured = name.value.trim();
+        act(async () => {
+          const result = await request("ui.rename", {name: configured});
+          if (disposed) return;
+          name.value = "";
+          revision++;
+          data.archiveConfigured = true;
+          drawArchiveSetup();
+          return result.saved ? "Saved." : "";
+        });
+      });
+      archiveSetup.append(form);
     }
 
     if (panel === "annotations") {
@@ -216,11 +302,14 @@ globalThis.ThalamarkUI = (() => {
       query = input("search", 1024);
       query.autocomplete = "off";
       query.spellcheck = false;
-      query.addEventListener("input", () => { if (data) drawList(); });
+      query.addEventListener("input", () => {
+        if (data) drawList();
+        findArchive();
+      });
       query.addEventListener("keydown", event => {
-        if (event.isTrusted && event.key === "Enter" && !event.isComposing && query.value === data?.name) {
+        if (event.isTrusted && event.key === "Enter" && !event.isComposing) {
           event.preventDefault();
-          openProtected(query.value);
+          findArchive(true);
         }
       });
       archiveMatch = element("div");
@@ -228,35 +317,15 @@ globalThis.ThalamarkUI = (() => {
       controls.append(label("Search annotations", query), archiveMatch, list);
     } else {
       siteControls = element("div");
-      controls.append(siteControls);
-      if (embedded) {
-        controls.append(button("Open Archive settings in Safari", () => act(async () => {
-          await request("ui.openSettings");
-        })));
-      } else {
-        controls.append(element("h2", "Archive discovery"),
-          element("p", "Type the exact name in Search to find the protected Archive. The name is a local search preference. Access requires the Archive passphrase."));
-        const name = input("text", 120);
-        name.autocomplete = "off";
-        name.spellcheck = false;
-        controls.append(label("Archive name", name), button("Save Archive name", () => act(async () => {
-          const configured = name.value.trim();
-          await request("ui.rename", {name: configured});
-          await refresh();
-          if (data) name.value = data.name;
-          return "Archive name saved.";
-        })));
-        act(async () => {
-          await refresh();
-          if (data) name.value = data.name;
-        });
-        return () => { disposed = true; };
-      }
+      archiveSetup = element("div");
+      controls.append(siteControls, archiveSetup);
     }
 
     function watch(changes, area) {
       if (area !== "local") return;
-      const updates = Object.entries(changes).filter(([key]) => key.startsWith(A.pagePrefix));
+      const configurationChanged = Object.hasOwn(changes, "archive-discovery:v1");
+      if (panel === "search" && configurationChanged) findArchive();
+      const updates = panel === "settings" ? [] : Object.entries(changes).filter(([key]) => key.startsWith(A.pagePrefix));
       if (data && updates.length) {
         try {
           const pages = new Map(updates.map(([key, change]) => {
@@ -271,18 +340,19 @@ globalThis.ThalamarkUI = (() => {
           // Re-read the source of truth if a change was malformed.
         }
       }
-      if (updates.length || Object.hasOwn(changes, "archive-discovery:v1")) {
+      if (updates.length || (panel === "settings" && configurationChanged)) {
         clearTimeout(refreshTimer);
         refreshTimer = setTimeout(() => refresh().catch(() => {}), 120);
       }
     }
-    if (panel === "annotations" || panel === "search") browser.storage.onChanged.addListener(watch);
+    browser.storage.onChanged.addListener(watch);
     // Loading stays quiet so a lock or dismissal notice remains visible.
     refresh().catch(error => { if (!disposed) report.textContent = error.message; });
     return () => {
       disposed = true;
       clearTimeout(refreshTimer);
-      if (panel === "annotations" || panel === "search") browser.storage.onChanged.removeListener(watch);
+      clearTimeout(lookupTimer);
+      browser.storage.onChanged.removeListener(watch);
     };
   }
 

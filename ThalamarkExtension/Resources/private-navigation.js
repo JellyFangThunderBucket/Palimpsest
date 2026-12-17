@@ -1,7 +1,7 @@
 "use strict";
 
 globalThis.PrivateNavigation = (() => {
-  // Loaded only by the top-level workspace. Nothing is inserted until a Search match.
+  // Loaded only by the top-level workspace. Mounted only after passphrase authentication.
   function create(root) {
     const U = ThalamarkUI;
     let bar;
@@ -34,7 +34,7 @@ globalThis.PrivateNavigation = (() => {
       });
       bar.replaceChildren(...controls);
     }
-    return {show, remove, get visible() { return !!bar; }};
+    return {show, remove};
   }
   return {create};
 })();

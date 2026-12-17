@@ -26,7 +26,7 @@ Deleting an annotation updates the current page highlight and open results once 
 
 ## Open the Archive in Safari
 
-Open **Search** and type the exact configured Archive name, including capitalization. The default is **Private Archive**. Change the name in **Settings → Open Archive settings in Safari**. An exact match reveals the bottom activity bar in a Thalamark-owned Safari tab. From a webpage’s embedded Search, select the protected result or press Enter to open that tab. Archive files and imports require passphrase authentication. Lock or Close removes the bar. To reopen the Archive after locking or reloading, use Search again.
+Open **Search** and type the exact configured Archive name, including capitalization. The default is **Private Archive** until you save a custom name. The one-time name setup in **Settings** disappears after saving. Select the protected Search result or press Enter to reach the passphrase prompt in a Thalamark-owned Safari tab. Submit the passphrase with Return or **Unlock**. The bottom activity bar appears only after authentication succeeds. Lock or Close removes the bar. To reopen the Archive after locking or reloading, use Search again.
 
 Search runs in the extension origin. Discovery is a navigation preference. The passphrase authenticates access to the encrypted catalog and files. Typed queries stay within the extension, and the ordinary annotation index contains only annotation URLs, titles, quotes, and notes.
 

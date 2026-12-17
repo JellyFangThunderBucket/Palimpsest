@@ -45,11 +45,6 @@
     return archiveModules;
   }
 
-  function discovery(open) {
-    if (current !== "search" || !open) navigation.remove();
-    else navigation.show([["Open Archive", open], ["Dismiss", () => show("search")]]);
-  }
-
   function show(panel, notice) {
     const revision = ++viewRevision;
     dispose?.();
@@ -74,8 +69,7 @@
       });
     } else if (panel) {
       dispose = ThalamarkUI.mount(drawer, panel, {
-        request, embedded: false, notice, openArchive: () => show("archive"),
-        onDiscovery: panel === "search" ? discovery : undefined
+        request, embedded: false, notice, openArchive: () => show("archive")
       });
     }
   }
@@ -90,10 +84,6 @@
     reopen.hidden = false;
     reopen.focus();
   }
-
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden" && current === "search" && navigation.visible) show("search");
-  });
 
   if (route === "open") {
     // The address is a one-time navigation receipt. Archive authentication is separate.
